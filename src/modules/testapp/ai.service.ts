@@ -1,7 +1,7 @@
 import { env } from '../../config/env';
 import { prisma } from '../../core/database/prisma';
 import { BadRequest, Forbidden, HttpError, NotFound } from '../../core/errors/http-error';
-import { AiArgs, AiProvider, anthropicProvider, explainPrompt, parseSuggestions, redact, suggestPrompt } from '../../shared/testapp/ai';
+import { AiArgs, AiProvider, GeminiRequestError, anthropicProvider, explainPrompt, parseSuggestions, redact, suggestPrompt } from '../../shared/testapp/ai';
 import { Customization, customizationSchema } from '../../shared/testapp/design/customize';
 import { DesignMode, Proposal, designPrompt, parseImage, designTool, parseProposals, parseReview, reviewPrompt, reviewTool } from '../../shared/testapp/ai-design';
 import { TestResult } from '../../shared/testapp/testing';
@@ -47,18 +47,18 @@ async function logUse(userId: string, feature: string, source: 'own' | 'platform
 
 /** The person's own key runs the request when they have a usable one: their money, their limits, none of the platform budgets. */
 async function viaOwnKey(own: { id: string; label: string; key: string; provider: string; baseUrl: string | null; model: string | null }, prompt: { system: string; user: string }, maxTokens: number, extra: Pick<AiArgs, 'tool' | 'model' | 'images'>) {
-  try {
-    // Claude model names only make sense for Claude keys; other providers use the model saved with the key
-    const call = await providerFor(own, own.key);
-    const out = await call({ ...prompt, maxTokens, ...extra, model: own.provider === 'anthropic' ? extra.model : undefined });
-    await apiKeysService.record(own.id, out.inputTokens + out.outputTokens);
-    return out;
-  } catch (e) {
-    const message = (e as Error).message;
-    const rejected = /returned (401|403)/.test(message);
+  const call = await providerFor(own, own.key);
+  const out = await call({ ...prompt, maxTokens, ...extra, model: own.provider === 'anthropic' ? extra.model : undefined }).catch(async (e: Error) => {
+    const message = e.message;
+    const rejected = e instanceof GeminiRequestError ? e.upstreamStatus === 401 : /returned (401|403)/.test(message);
     await apiKeysService.fail(own.id, message, rejected);
+    if (e instanceof GeminiRequestError && [400, 401, 403, 404, 429].includes(e.upstreamStatus)) {
+      throw new HttpError(e.upstreamStatus === 429 ? 429 : 422, message + (rejected ? ' The key has been switched off.' : ''));
+    }
     throw new HttpError(502, rejected ? `Your key "${own.label}" was rejected and has been switched off.` : `Your key "${own.label}" failed: ${message}`);
-  }
+  });
+  await apiKeysService.record(own.id, out.inputTokens + out.outputTokens);
+  return out;
 }
 
 async function complete(workspaceId: string | null, userId: string, prompt: { system: string; user: string }, maxTokens: number, options: Pick<AiArgs, 'tool' | 'model' | 'images'> & { feature?: string } = {}) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { blockedReason, createKeySchema, providerFor } from '../src/modules/account/apikeys.service';
+import { aiService } from '../src/modules/testapp/ai.service';
+import { apiKeysService, blockedReason, createKeySchema, providerFor } from '../src/modules/account/apikeys.service';
 import { seal, unseal } from '../src/core/security/secret-box';
 
 const day = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
@@ -48,6 +49,18 @@ describe('other providers', () => {
   });
   it('explains how to configure a saved Gemini key without a model', async () => {
     await assert.rejects(providerFor({ provider: 'gemini', baseUrl: null, model: null }, 'test-key'), /Enter a model ID/);
+  });
+  it('reports Gemini model and quota failures through the AI service', async (t) => {
+    const own = { id: 'sample', label: 'Test', provider: 'gemini', model: 'sample-model', key: 'secret', baseUrl: null };
+    t.mock.method(apiKeysService, 'pick', async () => own);
+    const fail = t.mock.method(apiKeysService, 'fail', async () => {});
+    let status = 404;
+    t.mock.method(globalThis, 'fetch', async () => new Response(null, { status }));
+    const generate = () => aiService.script('sample-user', { phase: 'test', prompt: 'check status' });
+    await assert.rejects(generate, { status: 422, message: /Gemini returned 404 for model "sample-model"/ });
+    status = 429;
+    await assert.rejects(generate, { status: 429, message: /quota/ });
+    assert.ok(fail.mock.calls.every((call) => call.arguments[2] === false));
   });
   it('accepts opaque Gemini keys and preserves the selected model when calling Google', async (t) => {
     const input = createKeySchema.parse({ provider: 'gemini', label: 'Work', key: '  a.b+/=  ', model: 'models/gemini-2.0-flash' });

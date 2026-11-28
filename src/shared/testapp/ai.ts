@@ -163,7 +163,18 @@ export function anthropicProvider(cfg: { apiKey: string; model: string; baseUrl?
   };
 }
 
-const failMessage = (name: string, status: number) => `AI provider returned ${status}`.replace('AI provider', name);
+export class GeminiRequestError extends Error {
+  constructor(readonly upstreamStatus: number, model: string) {
+    const advice: Record<number, string> = {
+      400: 'Check the key and whether the selected model supports this request.',
+      401: 'Check the credentials saved for this key.',
+      403: 'Check the API key restrictions and model access for your Google project.',
+      404: 'Check the model ID and whether your project can use it with generateContent.',
+      429: 'Check the Gemini quota and rate limits for your project.',
+    };
+    super(`Gemini returned ${upstreamStatus} for model "${model}". ${advice[upstreamStatus] || 'The provider could not complete the request.'}`);
+  }
+}
 
 /** OpenAI Chat Completions (also OpenRouter, Groq, Together, Mistral, DeepSeek, xAI, Ollama… via `baseUrl`). Tools are forced the same way. */
 export function openaiProvider(cfg: { apiKey: string; model: string; baseUrl?: string }, fetchImpl: typeof fetch = fetch): AiProvider {
@@ -217,7 +228,7 @@ ${JSON.stringify(tool.schema)}` : user;
       }),
       signal: AbortSignal.timeout(90_000),
     });
-    if (!res.ok) throw new Error(failMessage('AI provider', res.status));
+    if (!res.ok) throw new GeminiRequestError(res.status, cfg.model);
     const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
     const out = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
     let toolInput: unknown;

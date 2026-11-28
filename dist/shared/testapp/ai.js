@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SUGGEST_SYSTEM = void 0;
+exports.GeminiRequestError = exports.SUGGEST_SYSTEM = void 0;
 exports.redact = redact;
 exports.contractDigest = contractDigest;
 exports.suggestPrompt = suggestPrompt;
@@ -142,7 +142,21 @@ function anthropicProvider(cfg, fetchImpl = fetch) {
         };
     };
 }
-const failMessage = (name, status) => `AI provider returned ${status}`.replace('AI provider', name);
+class GeminiRequestError extends Error {
+    upstreamStatus;
+    constructor(upstreamStatus, model) {
+        const advice = {
+            400: 'Check the key and whether the selected model supports this request.',
+            401: 'Check the credentials saved for this key.',
+            403: 'Check the API key restrictions and model access for your Google project.',
+            404: 'Check the model ID and whether your project can use it with generateContent.',
+            429: 'Check the Gemini quota and rate limits for your project.',
+        };
+        super(`Gemini returned ${upstreamStatus} for model "${model}". ${advice[upstreamStatus] || 'The provider could not complete the request.'}`);
+        this.upstreamStatus = upstreamStatus;
+    }
+}
+exports.GeminiRequestError = GeminiRequestError;
 /** OpenAI Chat Completions (also OpenRouter, Groq, Together, Mistral, DeepSeek, xAI, Ollama… via `baseUrl`). Tools are forced the same way. */
 function openaiProvider(cfg, fetchImpl = fetch) {
     return async ({ system, user, maxTokens, tool, images }) => {
@@ -197,7 +211,7 @@ ${JSON.stringify(tool.schema)}` : user;
             signal: AbortSignal.timeout(90_000),
         });
         if (!res.ok)
-            throw new Error(failMessage('AI provider', res.status));
+            throw new GeminiRequestError(res.status, cfg.model);
         const data = (await res.json());
         const out = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
         let toolInput;

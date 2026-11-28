@@ -45,19 +45,18 @@ async function logUse(userId, feature, source, tokens) {
 }
 /** The person's own key runs the request when they have a usable one: their money, their limits, none of the platform budgets. */
 async function viaOwnKey(own, prompt, maxTokens, extra) {
-    try {
-        // Claude model names only make sense for Claude keys; other providers use the model saved with the key
-        const call = await (0, apikeys_service_1.providerFor)(own, own.key);
-        const out = await call({ ...prompt, maxTokens, ...extra, model: own.provider === 'anthropic' ? extra.model : undefined });
-        await apikeys_service_1.apiKeysService.record(own.id, out.inputTokens + out.outputTokens);
-        return out;
-    }
-    catch (e) {
+    const call = await (0, apikeys_service_1.providerFor)(own, own.key);
+    const out = await call({ ...prompt, maxTokens, ...extra, model: own.provider === 'anthropic' ? extra.model : undefined }).catch(async (e) => {
         const message = e.message;
-        const rejected = /returned (401|403)/.test(message);
+        const rejected = e instanceof ai_1.GeminiRequestError ? e.upstreamStatus === 401 : /returned (401|403)/.test(message);
         await apikeys_service_1.apiKeysService.fail(own.id, message, rejected);
+        if (e instanceof ai_1.GeminiRequestError && [400, 401, 403, 404, 429].includes(e.upstreamStatus)) {
+            throw new http_error_1.HttpError(e.upstreamStatus === 429 ? 429 : 422, message + (rejected ? ' The key has been switched off.' : ''));
+        }
         throw new http_error_1.HttpError(502, rejected ? `Your key "${own.label}" was rejected and has been switched off.` : `Your key "${own.label}" failed: ${message}`);
-    }
+    });
+    await apikeys_service_1.apiKeysService.record(own.id, out.inputTokens + out.outputTokens);
+    return out;
 }
 async function complete(workspaceId, userId, prompt, maxTokens, options = {}) {
     const { feature = 'other', ...extra } = options;
