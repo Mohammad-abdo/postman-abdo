@@ -17,7 +17,7 @@ const limit = z.number().int().min(1000).max(1_000_000_000).nullable();
 export const PROVIDERS = {
   anthropic: { name: 'Anthropic (Claude)', ai: true, model: '', pattern: /^sk-ant-[A-Za-z0-9_-]{20,300}$/, hint: 'it starts with sk-ant-' },
   openai: { name: 'OpenAI', ai: true, model: 'gpt-4o', pattern: /^sk-[A-Za-z0-9_-]{20,300}$/, hint: 'it starts with sk-' },
-  gemini: { name: 'Google Gemini', ai: true, model: 'gemini-3.6-flash', pattern: /^[A-Za-z0-9_-]{20,200}$/, hint: 'it is 20+ letters, digits, - or _' },
+  gemini: { name: 'Google Gemini', ai: true, model: null, pattern: null, hint: 'Use your Google Gemini API key' },
   compatible: { name: 'OpenAI-compatible (OpenRouter, Groq, Mistral, DeepSeek, Ollama…)', ai: true, model: '', pattern: /^\S{8,500}$/, hint: 'no spaces, 8+ characters' },
   other: { name: 'Other token (stored safely)', ai: false, model: '', pattern: /^\S{4,2000}$/, hint: 'no spaces' },
 } as const;
@@ -29,7 +29,7 @@ export const createKeySchema = z
   .object({
     provider: z.enum(providerIds).default('anthropic'),
     label: z.string().trim().min(1).max(60),
-    key: z.string().trim().min(4).max(2000),
+    key: z.string().trim().min(1).max(2000),
     baseUrl: httpUrl.optional(),
     model: z.string().trim().min(1).max(80).optional(),
     dailyLimit: limit.optional(),
@@ -37,7 +37,7 @@ export const createKeySchema = z
   })
   .superRefine((v, ctx) => {
     const p = PROVIDERS[v.provider];
-    if (!p.pattern.test(v.key)) ctx.addIssue({ code: 'custom', path: ['key'], message: `That does not look like a ${p.name.split(' (')[0]} key (${p.hint})` });
+    if (p.pattern && !p.pattern.test(v.key)) ctx.addIssue({ code: 'custom', path: ['key'], message: `That does not look like a ${p.name.split(' (')[0]} key (${p.hint})` });
     if (v.provider === 'compatible' && (!v.baseUrl || !v.model)) ctx.addIssue({ code: 'custom', path: ['baseUrl'], message: 'An OpenAI-compatible key needs the endpoint address and a model name' });
     if (v.provider === 'other' && (v.dailyLimit || v.totalLimit)) ctx.addIssue({ code: 'custom', path: ['dailyLimit'], message: 'Usage limits only apply to AI keys' });
   });
@@ -48,8 +48,7 @@ export async function providerFor(row: { provider: string; baseUrl: string | nul
   if (row.provider === 'openai') return openaiProvider({ apiKey, model: row.model || PROVIDERS.openai.model });
   if (row.provider === 'gemini') {
     const model = row.model?.replace(/^models\//, '');
-    const retired = model === 'gemini-2.0-flash' || model === 'gemini-2.0-flash-001';
-    return geminiProvider({ apiKey, model: retired ? PROVIDERS.gemini.model : model || PROVIDERS.gemini.model });
+    return geminiProvider({ apiKey, model: model || PROVIDERS.gemini.model });
   }
   if (row.provider === 'compatible') {
     await assertPublicUrl(row.baseUrl || '');
@@ -120,7 +119,7 @@ export const apiKeysService = {
   async create(userId: string, input: z.infer<typeof createKeySchema>) {
     if ((await prisma.userApiKey.count({ where: { userId } })) >= MAX_KEYS) throw Conflict(`You can store up to ${MAX_KEYS} keys.`);
     if (input.provider === 'compatible') await assertPublicUrl(input.baseUrl!);
-    const row = await prisma.userApiKey.create({ data: { userId, provider: input.provider, label: input.label, secret: seal(input.key), last4: input.key.slice(-4), baseUrl: input.provider === 'compatible' ? input.baseUrl! : null, model: input.model ?? null, dailyLimit: input.dailyLimit ?? null, totalLimit: input.totalLimit ?? null } });
+    const row = await prisma.userApiKey.create({ data: { userId, provider: input.provider, label: input.label, secret: seal(input.key), last4: input.key.length > 4 ? input.key.slice(-4) : '', baseUrl: input.provider === 'compatible' ? input.baseUrl! : null, model: input.model ?? null, dailyLimit: input.dailyLimit ?? null, totalLimit: input.totalLimit ?? null } });
     return view(row);
   },
 

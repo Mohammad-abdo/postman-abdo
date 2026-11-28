@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { blockedReason, createKeySchema } from '../src/modules/account/apikeys.service';
+import { blockedReason, createKeySchema, providerFor } from '../src/modules/account/apikeys.service';
 import { seal, unseal } from '../src/core/security/secret-box';
 
 const day = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
@@ -45,6 +45,19 @@ describe('other providers', () => {
     assert.ok(!createKeySchema.safeParse({ provider: 'compatible', label: 'c', key: 'abcdefgh12345' }).success, 'needs endpoint and model');
     assert.ok(createKeySchema.safeParse({ provider: 'compatible', label: 'c', key: 'abcdefgh12345', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b' }).success);
     assert.ok(!createKeySchema.safeParse({ provider: 'other', label: 'x', key: 'abcd1234', dailyLimit: 5000 }).success, 'no limits on vault tokens');
+  });
+  it('accepts opaque Gemini keys and preserves the selected model when calling Google', async (t) => {
+    const input = createKeySchema.parse({ provider: 'gemini', label: 'Work', key: '  a.b+/=  ', model: 'models/gemini-2.0-flash' });
+    assert.equal(input.key, 'a.b+/=');
+    assert.equal(createKeySchema.safeParse({ ...input, key: ' ' }).success, false);
+    const fetchMock = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+      assert.equal(new URL(url).pathname, '/v1beta/models/gemini-2.0-flash:generateContent');
+      assert.equal(new Headers(init.headers).get('x-goog-api-key'), input.key);
+      return Response.json({ candidates: [{ content: { parts: [{ text: 'ok' }] } }] });
+    });
+    const call = await providerFor({ provider: input.provider, baseUrl: null, model: input.model! }, input.key);
+    await call({ system: 'test', user: 'ping', maxTokens: 8 });
+    assert.equal(fetchMock.mock.callCount(), 1);
   });
   it('openai adapter sends bearer auth, forces the tool and reads usage', async () => {
     let seen: any;
