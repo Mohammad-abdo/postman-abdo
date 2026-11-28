@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.testAppRoutes = void 0;
+const studio_chat_1 = require("../../shared/testapp/studio-chat");
 const express_1 = require("express");
 const validate_middleware_1 = require("../../core/middleware/validate.middleware");
 const testapp_controller_1 = require("./testapp.controller");
@@ -64,6 +65,9 @@ exports.testAppRoutes.post('/:id/ai/suggest', async (req, res) => {
 });
 exports.testAppRoutes.get('/:id/ab', async (req, res) => res.json(await ab_service_1.abService.results((0, auth_middleware_1.currentUserId)(req), String(req.params.id), typeof req.query.experiment === 'string' ? req.query.experiment.slice(0, 60) : undefined)));
 exports.testAppRoutes.delete('/:id/ab', async (req, res) => res.json(await ab_service_1.abService.reset((0, auth_middleware_1.currentUserId)(req), String(req.params.id), typeof req.query.experiment === 'string' ? req.query.experiment.slice(0, 60) : undefined)));
+exports.testAppRoutes.post('/:id/ai/studio', (0, validate_middleware_1.validateBody)(studio_chat_1.studioTurnSchema), async (req, res) => {
+    res.json(await ai_service_1.aiService.studioTurn((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body));
+});
 const aiDesignSchema = zod_1.z.object({ mode: zod_1.z.enum(['design', 'edit', 'redesign', 'text']), prompt: zod_1.z.string().trim().max(1000).default(''), current: zod_1.z.any().optional(), focus: zod_1.z.string().max(200).optional(), image: zod_1.z.string().max(1_400_000).optional() });
 exports.testAppRoutes.post('/:id/ai/design', (0, validate_middleware_1.validateBody)(aiDesignSchema), async (req, res) => {
     const out = await ai_service_1.aiService.design((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body);

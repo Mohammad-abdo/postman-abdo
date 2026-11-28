@@ -7,6 +7,7 @@ const http_error_1 = require("../../core/errors/http-error");
 const ai_1 = require("../../shared/testapp/ai");
 const customize_1 = require("../../shared/testapp/design/customize");
 const ai_design_1 = require("../../shared/testapp/ai-design");
+const studio_chat_1 = require("../../shared/testapp/studio-chat");
 const zod_1 = require("zod");
 const apikeys_service_1 = require("../account/apikeys.service");
 const workspace_access_1 = require("../workspaces/workspace.access");
@@ -167,6 +168,27 @@ const initialDesignTool = {
     },
 };
 exports.aiService = {
+    async studioTurn(userId, appId, input) {
+        const app = await authorize(userId, appId);
+        const bundle = await loadBundle(appId);
+        const prompt = (0, studio_chat_1.studioPrompt)(bundle, input);
+        const image = (0, ai_design_1.parseImage)(input.image);
+        if (input.image && !image)
+            throw (0, http_error_1.BadRequest)('Unsupported reference image');
+        const options = { tool: studio_chat_1.studioTool, feature: input.mode, images: image ? [image] : undefined };
+        for (let attempt = 0;; attempt++) {
+            const out = await complete(app.workspaceId, userId, prompt, 6500, options);
+            try {
+                return (0, studio_chat_1.resolveStudioTurn)(out.toolInput, input, bundle);
+            }
+            catch (error) {
+                const reason = (error instanceof Error ? error.message : 'Invalid edit').slice(0, 600);
+                if (attempt)
+                    throw new http_error_1.HttpError(422, 'The design edit could not be applied. ' + reason);
+                prompt.user += '\nCorrect the previous tool response: ' + reason;
+            }
+        }
+    },
     async initialDesign(workspaceId, userId, bundle, name) {
         const requests = bundle.model.endpoints.slice(0, 80).map((e) => ({
             method: e.method,

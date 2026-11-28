@@ -5,6 +5,7 @@ import { AiArgs, AiProvider, GeminiRequestError, anthropicProvider, explainPromp
 import { Customization, customizationSchema, STYLES } from '../../shared/testapp/design/customize';
 import { DesignMode, Proposal, designPrompt, parseImage, designTool, parseProposals, parseReview, reviewPrompt, reviewTool } from '../../shared/testapp/ai-design';
 import { TestResult } from '../../shared/testapp/testing';
+import { resolveStudioTurn, studioPrompt, studioTool, StudioTurn } from '../../shared/testapp/studio-chat';
 import { Bundle } from '../../shared/testapp/types';
 import { z } from 'zod';
 import { apiKeysService, providerFor } from '../account/apikeys.service';
@@ -173,6 +174,25 @@ const initialDesignTool = {
 };
 
 export const aiService = {
+  async studioTurn(userId: string, appId: string, input: StudioTurn) {
+    const app = await authorize(userId, appId);
+    const bundle = await loadBundle(appId);
+    const prompt = studioPrompt(bundle, input);
+    const image = parseImage(input.image);
+    if (input.image && !image) throw BadRequest('Unsupported reference image');
+    const options = { tool: studioTool, feature: input.mode, images: image ? [image] : undefined };
+    for (let attempt = 0; ; attempt++) {
+      const out = await complete(app.workspaceId, userId, prompt, 6500, options);
+      try {
+        return resolveStudioTurn(out.toolInput, input, bundle);
+      } catch (error) {
+        const reason = (error instanceof Error ? error.message : 'Invalid edit').slice(0, 600);
+        if (attempt) throw new HttpError(422, 'The design edit could not be applied. ' + reason);
+        prompt.user += '\nCorrect the previous tool response: ' + reason;
+      }
+    }
+  },
+
   async initialDesign(workspaceId: string, userId: string, bundle: Bundle, name: string): Promise<Customization | null> {
     const requests = bundle.model.endpoints.slice(0, 80).map((e) => ({
       method: e.method,
