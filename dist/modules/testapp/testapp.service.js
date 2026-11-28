@@ -20,6 +20,7 @@ const util_1 = require("../../shared/testapp/util");
 const collection_access_1 = require("../collections/collection.access");
 const collection_service_1 = require("../collections/collection.service");
 const workspace_access_1 = require("../workspaces/workspace.access");
+const ai_service_1 = require("./ai.service");
 exports.TESTAPP_LIMITS = { appsPerWorkspace: 20, versionsPerApp: 20, sessionsPerUserApp: 10, sessionTtlMs: 24 * 3600 * 1000, logEntries: 200, runsPerApp: 50 };
 /** Any workspace member can read; `viewer`s cannot change anything. */
 async function access(userId, id, write = false) {
@@ -133,10 +134,11 @@ exports.testAppService = {
         if (count >= exports.TESTAPP_LIMITS.appsPerWorkspace)
             throw (0, http_error_1.Forbidden)(`A workspace can have up to ${exports.TESTAPP_LIMITS.appsPerWorkspace} test apps.`);
         const { bundle, sourceHash } = await buildFromCollection(collection.id, [], input.seed);
-        const app = await prisma_1.prisma.testApp.create({ data: { workspaceId: collection.workspaceId, collectionId: collection.id, name: input.name || `${collection.name} — Test App`, createdById: userId, settings: {} } });
+        const design = await ai_service_1.aiService.initialDesign(collection.workspaceId, userId, bundle, input.name || collection.name);
+        const app = await prisma_1.prisma.testApp.create({ data: { workspaceId: collection.workspaceId, collectionId: collection.id, name: input.name || `${collection.name} — Test App`, createdById: userId, settings: design ? (0, prisma_1.json)({ design }) : {} } });
         const v = await exports.testAppService.saveVersion(app.id, 1, bundle, sourceHash, input.seed, userId);
         await prisma_1.prisma.testApp.update({ where: { id: app.id }, data: { currentVersionId: v.id } });
-        return { app: { ...app, currentVersionId: v.id }, version: { id: v.id, version: 1 }, ...summary(bundle) };
+        return { designSource: design ? 'ai' : 'standard', app: { ...app, currentVersionId: v.id }, version: { id: v.id, version: 1 }, ...summary(bundle) };
     },
     saveVersion(testAppId, n, bundle, sourceHash, seed, userId) {
         return prisma_1.prisma.testAppVersion.create({

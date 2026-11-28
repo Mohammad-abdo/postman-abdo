@@ -19,6 +19,7 @@ import { hashOf, isObj } from '../../shared/testapp/util';
 import { assertCollectionAccess } from '../collections/collection.access';
 import { collectionService } from '../collections/collection.service';
 import { assertWorkspaceMember } from '../workspaces/workspace.access';
+import { aiService } from './ai.service';
 import { InvokeInput } from './testapp.schema';
 
 export const TESTAPP_LIMITS = { appsPerWorkspace: 20, versionsPerApp: 20, sessionsPerUserApp: 10, sessionTtlMs: 24 * 3600 * 1000, logEntries: 200, runsPerApp: 50 };
@@ -133,10 +134,11 @@ export const testAppService = {
     const count = await prisma.testApp.count({ where: { workspaceId: collection.workspaceId } });
     if (count >= TESTAPP_LIMITS.appsPerWorkspace) throw Forbidden(`A workspace can have up to ${TESTAPP_LIMITS.appsPerWorkspace} test apps.`);
     const { bundle, sourceHash } = await buildFromCollection(collection.id, [], input.seed);
-    const app = await prisma.testApp.create({ data: { workspaceId: collection.workspaceId, collectionId: collection.id, name: input.name || `${collection.name} — Test App`, createdById: userId, settings: {} } });
+    const design = await aiService.initialDesign(collection.workspaceId, userId, bundle, input.name || collection.name);
+    const app = await prisma.testApp.create({ data: { workspaceId: collection.workspaceId, collectionId: collection.id, name: input.name || `${collection.name} — Test App`, createdById: userId, settings: design ? json({ design }) : {} } });
     const v = await testAppService.saveVersion(app.id, 1, bundle, sourceHash, input.seed, userId);
     await prisma.testApp.update({ where: { id: app.id }, data: { currentVersionId: v.id } });
-    return { app: { ...app, currentVersionId: v.id }, version: { id: v.id, version: 1 }, ...summary(bundle) };
+    return { designSource: design ? 'ai' : 'standard', app: { ...app, currentVersionId: v.id }, version: { id: v.id, version: 1 }, ...summary(bundle) };
   },
 
   saveVersion(testAppId: string, n: number, bundle: Bundle, sourceHash: string, seed: number, userId: string) {
