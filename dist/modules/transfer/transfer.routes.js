@@ -15,3 +15,4 @@ exports.transferRoutes.post('/import', (0, validate_middleware_1.validateBody)(t
 exports.transferRoutes.post('/import/files', inMemory.array('files'), transfer_controller_1.transferController.importFiles);
 exports.transferRoutes.post('/curl', (0, validate_middleware_1.validateBody)(transfer_schema_1.parseCurlSchema), transfer_controller_1.transferController.parseCurl);
 exports.transferRoutes.get('/export/:workspaceId', transfer_controller_1.transferController.exportWorkspace);
+exports.transferRoutes.get('/export/openapi/:collectionId', transfer_controller_1.transferController.exportOpenApi);

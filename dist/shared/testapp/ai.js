@@ -7,6 +7,8 @@ exports.suggestPrompt = suggestPrompt;
 exports.parseSuggestions = parseSuggestions;
 exports.explainPrompt = explainPrompt;
 exports.anthropicProvider = anthropicProvider;
+exports.openaiProvider = openaiProvider;
+exports.geminiProvider = geminiProvider;
 const zod_1 = require("zod");
 const util_1 = require("./util");
 /* Optional AI assistant helpers. Pure: prompt building, redaction and strict validation of model output.
@@ -113,18 +115,100 @@ function explainPrompt(result) {
         user: JSON.stringify(redact({ name: result.name, type: result.type, status: result.status, expected: result.expected, actual: result.actual, certainty: result.certainty, error: result.error, evidence: result.evidence })),
     };
 }
-/** Anthropic Messages API. `fetchImpl` is injectable for tests. */
+/** Anthropic Messages API. `fetchImpl` is injectable for tests. The system prompt is cached; a tool forces structured output. */
 function anthropicProvider(cfg, fetchImpl = fetch) {
-    return async ({ system, user, maxTokens }) => {
-        const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
+    return async ({ system, user, maxTokens, model, tool, images }) => {
+        const res = await fetchImpl(`${cfg.baseUrl || 'https://api.anthropic.com'}/v1/messages`, {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-api-key': cfg.apiKey, 'anthropic-version': '2023-06-01' },
-            body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
-            signal: AbortSignal.timeout(30_000),
+            body: JSON.stringify({
+                model: model || cfg.model,
+                max_tokens: maxTokens,
+                system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
+                messages: [{ role: 'user', content: images?.length ? [...images.map((i) => ({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.data } })), { type: 'text', text: user }] : user }],
+                ...(tool ? { tools: [{ name: tool.name, description: tool.description, input_schema: tool.schema }], tool_choice: { type: 'tool', name: tool.name } } : {}),
+            }),
+            signal: AbortSignal.timeout(90_000),
         });
         if (!res.ok)
             throw new Error(`AI provider returned ${res.status}`);
         const data = (await res.json());
-        return { text: (data.content || []).filter((c) => c.type === 'text').map((c) => c.text || '').join(''), inputTokens: data.usage?.input_tokens ?? 0, outputTokens: data.usage?.output_tokens ?? 0 };
+        const content = data.content || [];
+        return {
+            text: content.filter((c) => c.type === 'text').map((c) => c.text || '').join(''),
+            toolInput: content.find((c) => c.type === 'tool_use')?.input,
+            inputTokens: data.usage?.input_tokens ?? 0,
+            outputTokens: data.usage?.output_tokens ?? 0,
+        };
+    };
+}
+const failMessage = (name, status) => `AI provider returned ${status}`.replace('AI provider', name);
+/** OpenAI Chat Completions (also OpenRouter, Groq, Together, Mistral, DeepSeek, xAI, Ollama… via `baseUrl`). Tools are forced the same way. */
+function openaiProvider(cfg, fetchImpl = fetch) {
+    return async ({ system, user, maxTokens, tool, images }) => {
+        const res = await fetchImpl(`${(cfg.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '')}/chat/completions`, {
+            method: 'POST',
+            redirect: 'error',
+            headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.apiKey}` },
+            body: JSON.stringify({
+                model: cfg.model,
+                max_tokens: maxTokens,
+                messages: [
+                    { role: 'system', content: system },
+                    { role: 'user', content: images?.length ? [...images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } })), { type: 'text', text: user }] : user },
+                ],
+                ...(tool ? { tools: [{ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.schema } }], tool_choice: { type: 'function', function: { name: tool.name } } } : {}),
+            }),
+            signal: AbortSignal.timeout(90_000),
+        });
+        if (!res.ok)
+            throw new Error(`AI provider returned ${res.status}`);
+        const data = (await res.json());
+        const msg = data.choices?.[0]?.message;
+        let toolInput;
+        const args = msg?.tool_calls?.[0]?.function?.arguments;
+        if (args) {
+            try {
+                toolInput = JSON.parse(args);
+            }
+            catch {
+                /* left undefined: the caller reports an unreadable answer */
+            }
+        }
+        return { text: msg?.content || '', toolInput, inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 };
+    };
+}
+/** Google Gemini generateContent. Structured output goes through JSON mode with the schema in the prompt (Gemini accepts only a subset of JSON Schema). */
+function geminiProvider(cfg, fetchImpl = fetch) {
+    return async ({ system, user, maxTokens, tool, images }) => {
+        const text = tool ? `${user}
+
+Reply with ONLY one JSON object for the "${tool.name}" result, matching this JSON Schema:
+${JSON.stringify(tool.schema)}` : user;
+        const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+            method: 'POST',
+            redirect: 'error',
+            headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+            body: JSON.stringify({
+                systemInstruction: { parts: [{ text: system }] },
+                contents: [{ role: 'user', parts: [...(images || []).map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } })), { text }] }],
+                generationConfig: { maxOutputTokens: maxTokens, ...(tool ? { responseMimeType: 'application/json' } : {}) },
+            }),
+            signal: AbortSignal.timeout(90_000),
+        });
+        if (!res.ok)
+            throw new Error(failMessage('AI provider', res.status));
+        const data = (await res.json());
+        const out = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+        let toolInput;
+        if (tool) {
+            try {
+                toolInput = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
+            }
+            catch {
+                /* unreadable */
+            }
+        }
+        return { text: out, toolInput, inputTokens: data.usageMetadata?.promptTokenCount ?? 0, outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0 };
     };
 }

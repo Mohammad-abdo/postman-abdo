@@ -1,9 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.realSettingsOf = exports.REAL_LIMITS = void 0;
+exports.explainNetworkError = explainNetworkError;
 exports.loadRealContext = loadRealContext;
 exports.assertRealEnabled = assertRealEnabled;
 exports.executeReal = executeReal;
+const env_1 = require("../../config/env");
 const prisma_1 = require("../../core/database/prisma");
 const http_error_1 = require("../../core/errors/http-error");
 const security_middleware_1 = require("../../core/security/security.middleware");
@@ -17,6 +19,31 @@ const variable_scopes_1 = require("../execution/variable-scopes");
 const limits_service_1 = require("../platform/limits.service");
 const workspace_access_1 = require("../workspaces/workspace.access");
 exports.REAL_LIMITS = { timeoutMs: 15_000, maxResponseMb: 2, maxEndpointsPerRun: 40, runBudgetMs: 120_000, maxBodyChars: 256 * 1024 };
+/** Never reachable, even on a developer machine: cloud metadata and link-local ranges. */
+const ALWAYS_BLOCKED = { '0.0.0.0/8': true, '169.254.0.0/16': true, 'fe80::/10': true };
+/** Turns a low-level network failure into something a person can act on. */
+function explainNetworkError(raw, url) {
+    let host = url;
+    try {
+        const u = new URL(url);
+        host = u.host;
+    }
+    catch {
+        /* keep the raw url */
+    }
+    const local = /^(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(host);
+    if (/ECONNREFUSED/i.test(raw))
+        return `Nothing is listening at ${host}. Start your backend (or fix the baseUrl variable) and try again.${local ? ' Real API requests are sent from the Fack Postman server, so "localhost" means the machine the server runs on.' : ''}`;
+    if (/ENOTFOUND|EAI_AGAIN/i.test(raw))
+        return local && env_1.env.blockPrivateNetworks ? `${host} is a private address. This server blocks private networks (BLOCK_PRIVATE_NETWORKS), so it cannot call it. Use a public URL, or run the server on your own machine with BLOCK_PRIVATE_NETWORKS=false.` : `The server could not find the host ${host}. Check the baseUrl variable for a typo.`;
+    if (/ETIMEDOUT|ESOCKETTIMEDOUT|timeout/i.test(raw))
+        return `${host} did not answer within ${exports.REAL_LIMITS.timeoutMs / 1000} seconds.`;
+    if (/restricted|not allowed|blocked/i.test(raw))
+        return `The address ${host} is blocked from this server. Private networks are only reachable when BLOCK_PRIVATE_NETWORKS=false.`;
+    if (/CERT|SSL|TLS/i.test(raw))
+        return `The secure connection to ${host} failed (${raw.replace(/^NETERR:\s*/, '').slice(0, 120)}).`;
+    return raw.replace(/^NETERR:\s*/, '');
+}
 const realSettingsOf = (app) => {
     const s = ((0, util_1.isObj)(app.settings) ? app.settings : {});
     return s.real || {};
@@ -69,7 +96,8 @@ async function executeReal(args) {
     const row = await prisma_1.prisma.request.findUnique({ where: { id: endpoint.id } });
     if (!row || row.collectionId !== app.collectionId)
         return { kind: 'skipped', reason: 'The request no longer exists in the collection' };
-    await limits_service_1.limitsService.consumeRequests(args.userId, 1);
+    if (!(0, limits_service_1.isFreeRepeat)(args.userId, built.method, built.url))
+        await limits_service_1.limitsService.consumeRequests(args.userId, 1);
     const item = (0, request_mapper_1.requestToV21Item)({ ...row, examples: [] }, { forRun: true });
     const inheritedAuth = folderAuth(ctx.collection.item || [], item.id);
     if (!item.request.auth && inheritedAuth !== undefined)
@@ -119,7 +147,8 @@ async function executeReal(args) {
         entrypoint: item.id,
         ...(0, variable_scopes_1.runtimeValues)(ctx.scopes),
         settings: {
-            restrictedAddresses: security_middleware_1.PRIVATE_NETWORKS, // always on for this feature, regardless of BLOCK_PRIVATE_NETWORKS
+            // hosted servers (BLOCK_PRIVATE_NETWORKS on) never reach private networks; on your own machine localhost and your LAN work, but cloud-metadata ranges stay blocked
+            restrictedAddresses: env_1.env.blockPrivateNetworks ? security_middleware_1.PRIVATE_NETWORKS : ALWAYS_BLOCKED,
             timeout: exports.REAL_LIMITS.timeoutMs,
             maxResponseSize: exports.REAL_LIMITS.maxResponseMb,
             strictSSL: true,
@@ -129,7 +158,7 @@ async function executeReal(args) {
     });
     const execution = result.executions[0];
     if (!execution?.response)
-        return { kind: 'error', reason: execution?.error || result.error || 'No response received' };
+        return { kind: 'error', reason: explainNetworkError(execution?.error || result.error || 'No response received', built.url) };
     const text = String(execution.response.body || '').slice(0, exports.REAL_LIMITS.maxBodyChars);
     return {
         kind: 'ok',

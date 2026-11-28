@@ -73,6 +73,7 @@ const project_routes_1 = require("./modules/projects/project.routes");
 const request_routes_1 = require("./modules/requests/request.routes");
 const sync_routes_1 = require("./modules/sync/sync.routes");
 const testapp_routes_1 = require("./modules/testapp/testapp.routes");
+const assist_routes_1 = require("./modules/testapp/assist.routes");
 const public_routes_1 = require("./modules/testapp/public.routes");
 const transfer_routes_1 = require("./modules/transfer/transfer.routes");
 const workspace_routes_1 = require("./modules/workspaces/workspace.routes");
@@ -103,6 +104,7 @@ function apiRouter() {
     authed.use(maintenanceGate);
     authed.use('/execute', rate_limit_middleware_1.rateLimits.execute());
     authed.use('/testapps', rate_limit_middleware_1.rateLimits.testApp());
+    authed.use('/ai', rate_limit_middleware_1.rateLimits.testApp());
     authed.use(activity_middleware_1.activityTracker);
     const modules = [
         ['/account', account_routes_1.accountRoutes],
@@ -126,6 +128,7 @@ function apiRouter() {
         ['/chat', chat_routes_1.chatRoutes],
         ['/realtime', realtime_routes_1.realtimeRoutes],
         ['/testapps', testapp_routes_1.testAppRoutes],
+        ['/ai', assist_routes_1.assistRoutes],
     ];
     modules.forEach(([prefix, router]) => authed.use(prefix, router));
     api.use(authed);

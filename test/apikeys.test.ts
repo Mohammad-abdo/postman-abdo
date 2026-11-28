@@ -46,6 +46,9 @@ describe('other providers', () => {
     assert.ok(createKeySchema.safeParse({ provider: 'compatible', label: 'c', key: 'abcdefgh12345', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b' }).success);
     assert.ok(!createKeySchema.safeParse({ provider: 'other', label: 'x', key: 'abcd1234', dailyLimit: 5000 }).success, 'no limits on vault tokens');
   });
+  it('explains how to configure a saved Gemini key without a model', async () => {
+    await assert.rejects(providerFor({ provider: 'gemini', baseUrl: null, model: null }, 'test-key'), /Enter a model ID/);
+  });
   it('accepts opaque Gemini keys and preserves the selected model when calling Google', async (t) => {
     const input = createKeySchema.parse({ provider: 'gemini', label: 'Work', key: '  a.b+/=  ', model: 'models/gemini-2.0-flash' });
     assert.equal(input.key, 'a.b+/=');

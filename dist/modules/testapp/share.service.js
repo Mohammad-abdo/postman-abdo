@@ -11,6 +11,8 @@ const env_1 = require("../../config/env");
 const prisma_1 = require("../../core/database/prisma");
 const http_error_1 = require("../../core/errors/http-error");
 const public_1 = require("../../shared/testapp/public");
+const MAX_REMIXES = 500;
+const design_1 = require("../../shared/testapp/design/design");
 const util_1 = require("../../shared/testapp/util");
 const workspace_access_1 = require("../workspaces/workspace.access");
 const zod_1 = require("zod");
@@ -112,13 +114,27 @@ exports.shareService = {
             throw (0, http_error_1.Unauthorized)('Wrong password');
         return { unlock: jsonwebtoken_1.default.sign({ shr: share.id }, env_1.env.jwtSecret, { expiresIn: '12h' }) };
     },
-    async schema(token, unlock) {
+    /** The shared app, with the owner's design, or with a published version when `remixId` is given. */
+    async schema(token, unlock, remixId) {
         const share = await exports.shareService.resolve(token);
         exports.shareService.assertUnlocked(share, unlock);
-        const v = await prisma_1.prisma.testAppVersion.findUnique({ where: { id: share.versionId }, select: { schema: true } });
+        const v = await prisma_1.prisma.testAppVersion.findUnique({ where: { id: share.versionId }, select: { schema: true, model: true } });
         if (!v)
             throw gone();
-        return (0, public_1.publicSchema)(v.schema);
+        const app = await prisma_1.prisma.testApp.findUnique({ where: { id: share.testAppId }, select: { settings: true } });
+        const remix = remixId ? await prisma_1.prisma.testAppRemix.findFirst({ where: { id: remixId, shareId: share.id }, select: { id: true, name: true, author: true, customization: true, createdAt: true } }) : null;
+        const owner = app?.settings?.design ?? null;
+        return { ...(0, public_1.publicSchema)((0, design_1.withDesign)(v.schema, v.model)), customization: remix ? remix.customization : owner, remix: remix ? { id: remix.id, name: remix.name, author: remix.author, createdAt: remix.createdAt } : null };
+    },
+    /** A visitor publishes their own design of the shared app; it gets its own link. */
+    async publishRemix(token, unlock, input) {
+        const share = await exports.shareService.resolve(token);
+        exports.shareService.assertUnlocked(share, unlock);
+        const count = await prisma_1.prisma.testAppRemix.count({ where: { shareId: share.id } });
+        if (count >= MAX_REMIXES)
+            throw new http_error_1.HttpError(429, 'This shared app has reached its limit of published designs.');
+        const remix = await prisma_1.prisma.testAppRemix.create({ data: { testAppId: share.testAppId, shareId: share.id, name: input.name, author: input.author || null, customization: input.customization } });
+        return { id: remix.id };
     },
     async openSession(token, unlock, seed) {
         const share = await exports.shareService.resolve(token);

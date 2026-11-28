@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.limitsService = void 0;
+exports.isFreeRepeat = isFreeRepeat;
 const prisma_1 = require("../../core/database/prisma");
 const http_error_1 = require("../../core/errors/http-error");
 const platform_service_1 = require("./platform.service");
@@ -9,6 +10,29 @@ const today = () => {
     const d = new Date();
     return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
+const recent = new Map();
+const WINDOW_MS = 10_000;
+const FREE_REPEATS = 5;
+/**
+ * A screen can ask for the same endpoint several times at once (badges, sections, preview reloads). Repeats of the
+ * same read inside a short window are free, up to a few, so previews do not burn the daily quota. Writes always count.
+ */
+function isFreeRepeat(userId, method, url, now = Date.now()) {
+    if (!/^(GET|HEAD)$/i.test(method))
+        return false;
+    if (recent.size > 2000)
+        for (const [k, v] of recent)
+            if (now - v.start > WINDOW_MS)
+                recent.delete(k);
+    const key = `${userId}|${method.toUpperCase()} ${url}`;
+    const hit = recent.get(key);
+    if (!hit || now - hit.start > WINDOW_MS) {
+        recent.set(key, { start: now, n: 0 });
+        return false;
+    }
+    hit.n += 1;
+    return hit.n <= FREE_REPEATS;
+}
 /** Enforces the free-plan limits configured in the admin dashboard. */
 exports.limitsService = {
     /** Platform defaults merged with the user's personal overrides. */
@@ -67,11 +91,11 @@ exports.limitsService = {
     /** Counts executed requests towards today's quota; throws once the quota is used up. */
     async consumeRequests(userId, count, kind = 'requests') {
         const limits = await this.forUser(userId);
-        const usage = await prisma_1.prisma.usageDaily.upsert({
-            where: { userId_date: { userId, date: today() } },
-            create: { userId, date: today(), requests: count, runs: kind === 'runs' ? 1 : 0 },
-            update: { requests: { increment: count }, ...(kind === 'runs' ? { runs: { increment: 1 } } : {}) },
-        });
+        const date = today();
+        const runs = kind === 'runs' ? 1 : 0;
+        // One atomic statement: concurrent requests can never collide on today's row.
+        await prisma_1.prisma.$executeRaw `INSERT INTO UsageDaily (id, userId, date, requests, runs, errors, bytesIn) VALUES (UUID(), ${userId}, ${date}, ${count}, ${runs}, 0, 0) ON DUPLICATE KEY UPDATE requests = requests + ${count}, runs = runs + ${runs}`;
+        const usage = await prisma_1.prisma.usageDaily.findUniqueOrThrow({ where: { userId_date: { userId, date } }, select: { requests: true } });
         if (usage.requests > limits.maxRequestsPerDay)
             throw LimitReached(`Daily limit of ${limits.maxRequestsPerDay} requests reached. It resets at midnight UTC.`);
     },

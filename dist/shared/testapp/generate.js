@@ -5,6 +5,7 @@ exports.savedResponse = savedResponse;
 exports.generateApp = generateApp;
 const analyzer_1 = require("./analyzer");
 const contract_1 = require("./contract");
+const design_1 = require("./design/design");
 const custom_rules_1 = require("./custom-rules");
 const util_1 = require("./util");
 const relations_1 = require("./relations");
@@ -116,6 +117,7 @@ function generateApp(collection, opts = {}) {
         conflicts: mapped.conflicts,
         trace: mapped.trace,
     };
+    schema.design = (0, design_1.buildDesign)(model, schema);
     const count = (s) => Object.values(schema.dispositions).filter((d) => d.state === s).length;
     return {
         model,

@@ -14,5 +14,6 @@ exports.workspaceRoutes.post('/:id/members', (0, validate_middleware_1.validateB
 exports.workspaceRoutes.patch('/:id/members/:userId', (0, validate_middleware_1.validateBody)(workspace_schema_1.updateMemberSchema), workspace_controller_1.workspaceController.updateMember);
 exports.workspaceRoutes.delete('/:id/members/:userId', workspace_controller_1.workspaceController.removeMember);
 exports.workspaceRoutes.get('/:id/overview', workspace_controller_1.workspaceController.overview);
+exports.workspaceRoutes.get('/:id/insights', workspace_controller_1.workspaceController.insights);
 exports.workspaceRoutes.get('/:id/tree', workspace_controller_1.workspaceController.tree);
 exports.workspaceRoutes.get('/:id/search', workspace_controller_1.workspaceController.search);

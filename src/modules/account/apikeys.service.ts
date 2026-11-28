@@ -48,7 +48,8 @@ export async function providerFor(row: { provider: string; baseUrl: string | nul
   if (row.provider === 'openai') return openaiProvider({ apiKey, model: row.model || PROVIDERS.openai.model });
   if (row.provider === 'gemini') {
     const model = row.model?.replace(/^models\//, '');
-    return geminiProvider({ apiKey, model: model || PROVIDERS.gemini.model });
+    if (!model) throw new HttpError(422, 'Enter a model ID under Account > AI keys > Model and limits before using this Gemini key.');
+    return geminiProvider({ apiKey, model });
   }
   if (row.provider === 'compatible') {
     await assertPublicUrl(row.baseUrl || '');

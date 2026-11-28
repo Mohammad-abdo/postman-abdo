@@ -7,6 +7,8 @@ const prisma_1 = require("../../core/database/prisma");
 const workspace_access_1 = require("../workspaces/workspace.access");
 const collection_service_1 = require("../collections/collection.service");
 const environment_service_1 = require("../environments/environment.service");
+const http_error_2 = require("../../core/errors/http-error");
+const openapi_exporter_1 = require("./openapi.exporter");
 const curl_parser_1 = require("./curl.parser");
 const transfer_service_1 = require("./transfer.service");
 exports.transferController = {
@@ -34,6 +36,19 @@ exports.transferController = {
     },
     parseCurl: (req, res) => res.json((0, curl_parser_1.parseCurl)(req.body.text)),
     /** A Postman-style data dump of the whole workspace. */
+    /** OpenAPI 3 document built from a collection's saved requests and examples. */
+    exportOpenApi: async (req, res) => {
+        const collection = await prisma_1.prisma.collection.findFirst({ where: { id: req.params.collectionId, deletedAt: null } });
+        if (!collection)
+            throw (0, http_error_2.NotFound)('Collection not found');
+        await (0, workspace_access_1.assertWorkspaceMember)((0, auth_middleware_1.currentUserId)(req), collection.workspaceId);
+        const [requests, folders] = await Promise.all([
+            prisma_1.prisma.request.findMany({ where: { collectionId: collection.id, type: 'http' }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], include: { examples: { orderBy: { sortOrder: 'asc' } } } }),
+            prisma_1.prisma.folder.findMany({ where: { collectionId: collection.id }, select: { id: true, name: true } }),
+        ]);
+        res.setHeader('Content-Disposition', `attachment; filename="${collection.name.replace(/[^A-Za-z0-9_-]+/g, '_')}.openapi.json"`);
+        res.json((0, openapi_exporter_1.buildOpenApi)(collection, requests, folders));
+    },
     exportWorkspace: async (req, res) => {
         const workspaceId = req.params.workspaceId;
         await (0, workspace_access_1.assertWorkspaceMember)((0, auth_middleware_1.currentUserId)(req), workspaceId);

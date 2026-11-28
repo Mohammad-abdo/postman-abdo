@@ -7,6 +7,8 @@ const http_error_1 = require("../../core/errors/http-error");
 const contract_1 = require("../../shared/testapp/contract");
 const ai_1 = require("../../shared/testapp/ai");
 const generate_1 = require("../../shared/testapp/generate");
+const design_1 = require("../../shared/testapp/design/design");
+const report_1 = require("../../shared/testapp/report");
 const mock_1 = require("../../shared/testapp/mock");
 const testing_1 = require("../../shared/testapp/testing");
 const custom_rules_1 = require("../../shared/testapp/custom-rules");
@@ -103,6 +105,17 @@ function requestFromAction(action, values) {
     }
     return { pathParams, query, queryEntries, body, headers, rawBody };
 }
+/** Tokens and passwords in a captured answer never become part of the collection. */
+const SECRET_KEY = /(pass(word)?|secret|token|authorization|api[-_]?key|otp|pin)$/i;
+function redactSecrets(value, depth = 0) {
+    if (depth > 12)
+        return value;
+    if (Array.isArray(value))
+        return value.map((x) => redactSecrets(x, depth + 1));
+    if ((0, util_1.isObj)(value))
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, SECRET_KEY.test(k) && typeof v === 'string' ? '[REDACTED]' : redactSecrets(v, depth + 1)]));
+    return value;
+}
 exports.testAppService = {
     async analyze(userId, collectionId) {
         await (0, collection_access_1.assertCollectionAccess)(userId, collectionId);
@@ -139,7 +152,7 @@ exports.testAppService = {
         const v = await version(id, app.currentVersionId);
         const overrides = await prisma_1.prisma.testAppOverride.findMany({ where: { testAppId: id } });
         const collection = await prisma_1.prisma.collection.findUnique({ where: { id: app.collectionId }, select: { id: true, name: true, deletedAt: true } });
-        return { app, version: { id: v.id, version: v.version, sourceHash: v.sourceHash, contractVersion: v.contractVersion, ruleSetVersion: v.ruleSetVersion, seed: v.seed, createdAt: v.createdAt, stats: v.stats }, schema: v.schema, warnings: v.model.warnings, overrides, collection };
+        return { app, version: { id: v.id, version: v.version, sourceHash: v.sourceHash, contractVersion: v.contractVersion, ruleSetVersion: v.ruleSetVersion, seed: v.seed, createdAt: v.createdAt, stats: v.stats }, schema: (0, design_1.withDesign)(v.schema, v.model), customization: settingsOf(app).design ?? null, warnings: v.model.warnings, overrides, collection };
     },
     async versionPart(userId, id, n, part) {
         await access(userId, id);
@@ -153,6 +166,22 @@ exports.testAppService = {
     async versions(userId, id) {
         await access(userId, id);
         return prisma_1.prisma.testAppVersion.findMany({ where: { testAppId: id }, orderBy: { version: 'desc' }, select: { id: true, version: true, sourceHash: true, contractVersion: true, ruleSetVersion: true, stats: true, createdAt: true } });
+    },
+    /** The owner's design studio changes (null resets to the generated design). */
+    async saveDesign(userId, id, customization) {
+        const app = await access(userId, id, true);
+        const settings = { ...settingsOf(app) };
+        if (customization)
+            settings.design = customization;
+        else
+            delete settings.design;
+        await prisma_1.prisma.testApp.update({ where: { id }, data: { settings: (0, prisma_1.json)(settings) } });
+        return { customization };
+    },
+    /** Versions people published from this app's share links. */
+    async remixes(userId, id) {
+        await access(userId, id);
+        return prisma_1.prisma.testAppRemix.findMany({ where: { testAppId: id }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true, author: true, shareId: true, customization: true, createdAt: true } });
     },
     async update(userId, id, input) {
         const app = await access(userId, id, true);
@@ -369,6 +398,57 @@ exports.testAppService = {
             await prisma_1.prisma.testRun.deleteMany({ where: { id: { in: old.map((o) => o.id) } } });
         return { id: row.id, createdAt: row.createdAt, version: v.version, mode, results, stats, coverage: { ...coverage, regression }, regression, ...extra };
     },
+    /**
+     * Calls the real backend with the collection's safe (GET/HEAD) requests that have no saved response yet and stores each good
+     * JSON answer as an example on that request. The app is then regenerated, so it is built from real data instead of invented rows.
+     */
+    async captureExamples(userId, id) {
+        const app = await access(userId, id, true);
+        (0, real_service_1.assertRealEnabled)(app);
+        const v = await version(id, app.currentVersionId);
+        const bundle = bundleOf(v);
+        const context = await (0, real_service_1.loadRealContext)(userId, app);
+        const skipRole = ['auth.login', 'auth.logout', 'auth.refresh', 'auth.register', 'auth.otp'];
+        const candidates = bundle.model.endpoints.filter((e) => (0, real_1.isSafeMethod)(e.method) && !e.examples.some((x) => x.code >= 200 && x.code < 300) && !['excluded', 'background'].includes(bundle.schema.dispositions[e.key]?.state) && !skipRole.includes(bundle.graph.roles[e.key]?.role));
+        const started = Date.now();
+        const saved = [];
+        const notSaved = [];
+        let calls = 0;
+        for (const e of candidates) {
+            if (calls >= real_service_1.REAL_LIMITS.maxEndpointsPerRun || Date.now() - started > real_service_1.REAL_LIMITS.runBudgetMs) {
+                notSaved.push({ endpoint: e.key, reason: 'Limit reached (40 requests or 2 minutes). Run it again for the rest.' });
+                continue;
+            }
+            calls++;
+            const out = await (0, real_service_1.executeReal)({ userId, app, endpoint: e, context });
+            if (out.kind !== 'ok') {
+                notSaved.push({ endpoint: e.key, reason: out.reason });
+                continue;
+            }
+            if (out.status < 200 || out.status >= 300) {
+                notSaved.push({ endpoint: e.key, reason: `The backend answered ${out.status}, so nothing was saved.` });
+                continue;
+            }
+            if (!(0, util_1.isObj)(out.body) && !Array.isArray(out.body)) {
+                notSaved.push({ endpoint: e.key, reason: 'The answer was not JSON.' });
+                continue;
+            }
+            const text = JSON.stringify(redactSecrets(out.body));
+            if (text.length > 200_000) {
+                notSaved.push({ endpoint: e.key, reason: 'The answer is larger than 200 KB.' });
+                continue;
+            }
+            const sortOrder = await prisma_1.prisma.example.count({ where: { requestId: e.id } });
+            await prisma_1.prisma.example.create({ data: { requestId: e.id, name: 'Real response (captured)', code: out.status, status: 'OK', headers: (0, prisma_1.json)(Object.entries(out.headers).map(([key, value]) => ({ key, value }))), body: text, language: 'json', sortOrder } });
+            saved.push({ endpoint: e.key, status: out.status });
+        }
+        let regenerated = false;
+        if (saved.length) {
+            await exports.testAppService.regenerate(userId, id, { preview: false });
+            regenerated = true;
+        }
+        return { saved, notSaved, regenerated, tried: calls, candidates: candidates.length };
+    },
     /** Real / comparison runs: only documented-safe calls by default, bounded in count and time. */
     async runAgainstReal(userId, app, bundle, seed, mode, opts) {
         const context = await (0, real_service_1.loadRealContext)(userId, app);
@@ -486,6 +566,18 @@ exports.testAppService = {
             '|---|---|---|---|---|---|---|---|---|',
             ...results.map((t) => `| ${t.id} | ${t.status} | ${t.type} | ${esc(t.name)} | ${esc(t.endpoint || t.screen || '')} | ${esc(t.expected)} | ${esc(t.actual)} | ${t.certainty} | ${esc(t.error)} |`),
         ].join('\n');
+    },
+    /** Collection ↔ design report: every endpoint, where the app uses it, and what the latest tests found. Pass a draft design to check it before saving. */
+    async report(userId, id, draft) {
+        const app = await access(userId, id);
+        const v = await version(id, app.currentVersionId);
+        const schema = (0, design_1.withDesign)(v.schema, v.model);
+        const saved = settingsOf(app).design ?? null;
+        const latest = await prisma_1.prisma.testRun.findFirst({ where: { testAppId: id }, orderBy: { createdAt: 'desc' }, select: { results: true, createdAt: true, mode: true } });
+        // no saved run yet: run the (fast, deterministic) mock tests now so every endpoint still shows what the tests say
+        const fresh = latest?.results ? null : (0, testing_1.runMockTests)(bundleOf(v), { seed: v.seed }).results;
+        const out = (0, report_1.buildReport)({ model: v.model, schema, customization: (draft === undefined ? saved : draft), results: (latest?.results || fresh || null) });
+        return { ...out, basedOn: draft === undefined ? 'saved design' : 'unsaved draft', lastRun: latest ? { at: latest.createdAt, mode: latest.mode } : fresh ? { at: new Date(), mode: 'mock (run just now)' } : null };
     },
     async coverage(userId, id) {
         const app = await access(userId, id);

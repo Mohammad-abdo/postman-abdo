@@ -87,8 +87,9 @@ function buildRealRequest(e, values, settings, resolve) {
     if (!origin) {
         const host = e.host || '';
         origin = host.replace(/\{\{\s*([^{}\s]+)\s*\}\}/g, (_x, name) => resolve(name) ?? `{{${name}}}`);
+        // the model keeps only the host; the scheme the author wrote (http://localhost:3000) must survive
         if (origin && !/^https?:\/\//i.test(origin))
-            origin = `https://${origin}`;
+            origin = `${/^\s*http:\/\//i.test(e.urlTemplate || '') ? 'http' : 'https'}://${origin}`;
     }
     const query = {};
     e.query.forEach((q) => q.example !== undefined && q.example !== '' && (query[q.name] = q.example));
