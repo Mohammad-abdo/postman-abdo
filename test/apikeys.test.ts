@@ -88,6 +88,35 @@ describe('other providers', () => {
     assert.deepEqual(out.toolInput, { a: 1 });
     assert.equal(out.inputTokens + out.outputTokens, 10);
   });
+  it('shows the Gemini rejection reason without exposing the key or retrying a credential error', async () => {
+    const key = 'fixture-key';
+    let calls = 0;
+    const call = geminiProvider({ apiKey: key, model: 'gemini-3.5-flash-lite' }, async () => {
+      calls++;
+      return Response.json({ error: { status: 'INVALID_ARGUMENT', message: `Invalid credential ${key}`, details: [{ reason: 'API_KEY_INVALID' }] } }, { status: 400 });
+    });
+    await assert.rejects(call({ system: 'design', user: 'brand', maxTokens: 100, tool: { name: 'design', description: '', schema: {} } }), (error: Error) => {
+      assert.match(error.message, /API_KEY_INVALID/);
+      assert.ok(!error.message.includes(key));
+      return true;
+    });
+    assert.equal(calls, 1);
+  });
+  it('retries a JSON-mode capability rejection once with the same model and validates the result', async () => {
+    const bodies: any[] = [];
+    const call = geminiProvider({ apiKey: 'fixture-key', model: 'gemini-3.5-flash-lite' }, async (url, init) => {
+      assert.match(String(url), /gemini-3\.5-flash-lite:generateContent$/);
+      bodies.push(JSON.parse(String(init?.body)));
+      if (bodies.length === 1) return Response.json({ error: { message: 'JSON mode is not supported' } }, { status: 400 });
+      return Response.json({ candidates: [{ content: { parts: [{ text: '{"options":[]}' }] } }] });
+    });
+    const out = await call({ system: 'design', user: 'brand', maxTokens: 100, tool: { name: 'design', description: '', schema: {} } });
+    assert.equal(bodies.length, 2);
+    assert.deepEqual(bodies[0].contents, bodies[1].contents);
+    assert.equal(bodies[0].generationConfig.responseMimeType, 'application/json');
+    assert.equal(bodies[1].generationConfig.responseMimeType, undefined);
+    assert.deepEqual(out.toolInput, { options: [] });
+  });
   it('gemini adapter keeps the key in a header and parses JSON mode', async () => {
     let seen: any;
     const f = (async (url: string, init: any) => {

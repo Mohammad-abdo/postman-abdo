@@ -144,7 +144,7 @@ function anthropicProvider(cfg, fetchImpl = fetch) {
 }
 class GeminiRequestError extends Error {
     upstreamStatus;
-    constructor(upstreamStatus, model) {
+    constructor(upstreamStatus, model, detail = '') {
         const advice = {
             400: 'Check the key and whether the selected model supports this request.',
             401: 'Check the credentials saved for this key.',
@@ -152,7 +152,7 @@ class GeminiRequestError extends Error {
             404: 'Check the model ID and whether your project can use it with generateContent.',
             429: 'Check the Gemini quota and rate limits for your project.',
         };
-        super(`Gemini returned ${upstreamStatus} for model "${model}". ${advice[upstreamStatus] || 'The provider could not complete the request.'}`);
+        super(`Gemini returned ${upstreamStatus} for model "${model}". ${detail || advice[upstreamStatus] || 'The provider could not complete the request.'}`);
         this.upstreamStatus = upstreamStatus;
     }
 }
@@ -192,6 +192,18 @@ function openaiProvider(cfg, fetchImpl = fetch) {
         return { text: msg?.content || '', toolInput, inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 };
     };
 }
+async function geminiErrorDetail(res, apiKey) {
+    const payload = await res.json().catch(() => null);
+    const error = payload?.error;
+    if (!error || typeof error !== 'object')
+        return '';
+    const reasons = Array.isArray(error.details) ? error.details.map((entry) => entry?.reason) : [];
+    const code = [...reasons, error.status].find((v) => typeof v === 'string' && /^[A-Z][A-Z0-9_]{1,80}$/.test(v));
+    const message = typeof error.message === 'string' ? error.message : '';
+    // Google can echo a malformed credential in its validation message. Remove it before display or storage.
+    return [code, message].filter(Boolean).join(' ? ').split(apiKey).join('[redacted]')
+        .replace(/AIza[\w-]{20,}/g, '[redacted]').replace(/\s+/g, ' ').trim().slice(0, 500);
+}
 /** Google Gemini generateContent. Structured output goes through JSON mode with the schema in the prompt (Gemini accepts only a subset of JSON Schema). */
 function geminiProvider(cfg, fetchImpl = fetch) {
     return async ({ system, user, maxTokens, tool, images }) => {
@@ -199,19 +211,32 @@ function geminiProvider(cfg, fetchImpl = fetch) {
 
 Reply with ONLY one JSON object for the "${tool.name}" result, matching this JSON Schema:
 ${JSON.stringify(tool.schema)}` : user;
-        const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+        const signal = AbortSignal.timeout(90_000);
+        const send = (jsonMode) => fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
             method: 'POST',
             redirect: 'error',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.apiKey },
             body: JSON.stringify({
                 systemInstruction: { parts: [{ text: system }] },
                 contents: [{ role: 'user', parts: [...(images || []).map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } })), { text }] }],
-                generationConfig: { maxOutputTokens: maxTokens, ...(tool ? { responseMimeType: 'application/json' } : {}) },
+                generationConfig: { maxOutputTokens: maxTokens, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) },
             }),
-            signal: AbortSignal.timeout(90_000),
+            signal,
         });
-        if (!res.ok)
-            throw new GeminiRequestError(res.status, cfg.model);
+        let res = await send(!!tool);
+        if (!res.ok) {
+            let detail = await geminiErrorDetail(res, cfg.apiKey);
+            const unsupportedJson = /(?:json mode|application\/json|response[_ ]?mime[_ ]?type)/i.test(detail)
+                && /(?:not supported|unsupported|does not support|not enabled)/i.test(detail);
+            if (res.status === 400 && tool && unsupportedJson) {
+                // The prompt already requests the tool result as JSON. Keep the same model and schema.
+                res = await send(false);
+                if (!res.ok)
+                    detail = await geminiErrorDetail(res, cfg.apiKey);
+            }
+            if (!res.ok)
+                throw new GeminiRequestError(res.status, cfg.model, detail);
+        }
         const data = (await res.json());
         const out = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
         let toolInput;
