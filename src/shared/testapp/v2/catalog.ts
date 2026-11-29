@@ -4,6 +4,7 @@
  * endpoints, explicit response array paths, read/write flags, capabilities,
  * entity roles, ambiguous fields (e.g. numeric status), and relation analysis status.
  */
+import type { FieldRoles } from '../design/design.types';
 import type { Bundle, SchemaNode } from '../types';
 
 export interface CatalogEndpoint {
@@ -37,12 +38,12 @@ export interface CatalogEntity {
   label: string;
   plural: string;
   card: string;
-  roles: Record<string, string>;
+  roles: FieldRoles;
   ops: {
     action: string;
     intent: string;
     dataPath?: string[];
-    roles?: Record<string, string>;
+    roles?: FieldRoles;
     pathParams: string[];
   }[];
   ambiguousFields: AmbiguousField[];
@@ -75,7 +76,7 @@ export function extractArrayPaths(node: SchemaNode | undefined, prefix: string[]
   return [];
 }
 
-function detectAmbiguousFields(entityId: string, roles: Record<string, string>, bundle: Bundle): AmbiguousField[] {
+function detectAmbiguousFields(entityId: string, roles: FieldRoles, bundle: Bundle): AmbiguousField[] {
   const out: AmbiguousField[] = [];
   const statusField = roles.status;
   if (statusField) {

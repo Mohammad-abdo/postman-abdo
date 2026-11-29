@@ -189,7 +189,7 @@ exports.testAppService = {
         const settings = { ...settingsOf(app) };
         if (expected !== undefined && !(0, node_util_1.isDeepStrictEqual)(expected, settings.design ?? null))
             throw (0, http_error_1.Conflict)('The saved design changed. Reload before saving.');
-        if (customization?.v === 2 && !('previousV1' in settings))
+        if (customization?.v === 2 && settings.design?.v !== 2)
             settings.previousV1 = settings.design ?? null;
         if (customization)
             settings.design = customization;

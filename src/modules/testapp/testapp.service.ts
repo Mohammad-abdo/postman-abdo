@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
+import { AppDefinitionV2, applyCommandBatch, readAppDefinition } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { json, prisma } from '../../core/database/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../core/errors/http-error';
@@ -187,16 +188,60 @@ export const testAppService = {
     }
   },
 
-  async saveDesign(userId: string, id: string, customization: Customization | null, expected?: Customization | null) {
+  async saveDesign(userId: string, id: string, customization: Customization | AppDefinitionV2 | null, expected?: Customization | AppDefinitionV2 | null) {
     const app = await access(userId, id, true);
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
     if (expected !== undefined && !isDeepStrictEqual(expected, settings.design ?? null)) throw Conflict('The saved design changed. Reload before saving.');
-    if (customization?.v === 2 && !('previousV1' in settings)) settings.previousV1 = settings.design ?? null;
+    if (customization?.v === 2 && (settings.design as { v?: number } | undefined)?.v !== 2) settings.previousV1 = settings.design ?? null;
     if (customization) settings.design = customization;
     else delete settings.design;
     const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
     if (!updated.count) throw Conflict('The app changed during save. Reload and retry.');
     return { customization };
+  },
+
+  /** Non-mutating version-aware reader: returns AppDefinitionV2 in memory without overwriting V1 storage. */
+  async readDesignV2(userId: string, id: string) {
+    const app = await access(userId, id);
+    const settings = settingsOf(app) as { design?: unknown };
+    const read = readAppDefinition(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+    if (!read.ok) throw BadRequest(read.error);
+    return { definition: read.definition, sourceVersion: read.sourceVersion };
+  },
+
+  /** Applies an atomic V2 command batch with expectedRevision concurrency, requestId idempotency, and V1 preservation. */
+  async applyV2Commands(
+    userId: string,
+    id: string,
+    input: { commands: Parameters<typeof applyCommandBatch>[1]; expectedRevision?: number; requestId?: string }
+  ) {
+    const app = await access(userId, id, true);
+    const settings = { ...settingsOf(app) } as Record<string, unknown>;
+    const lastReq = settings.lastV2CommandResult as { requestId: string; result: unknown } | undefined;
+    if (input.requestId && lastReq?.requestId === input.requestId) {
+      return lastReq.result as { definition: AppDefinitionV2; inverseBatch: unknown[]; changes: string[] };
+    }
+    const current = readAppDefinition(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+    if (!current.ok) throw BadRequest(current.error);
+    const applied = applyCommandBatch(current.definition, input.commands, { expectedRevision: input.expectedRevision });
+    if (!applied.ok) {
+      if (applied.code === 'REVISION_CONFLICT') throw Conflict(applied.error);
+      throw BadRequest(applied.error);
+    }
+    if ((settings.design as { v?: number } | undefined)?.v !== 2 && settings.previousV1 === undefined) {
+      settings.previousV1 = settings.design ?? null;
+    }
+    const result = { definition: applied.definition, inverseBatch: applied.inverseBatch, changes: applied.changes };
+    settings.design = applied.definition;
+    if (input.requestId) {
+      settings.lastV2CommandResult = { requestId: input.requestId, result };
+    }
+    const updated = await prisma.testApp.updateMany({
+      where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : (app.settings as Prisma.InputJsonValue) } },
+      data: { settings: json(settings) },
+    });
+    if (!updated.count) throw Conflict('The app changed during save. Reload and retry.');
+    return result;
   },
 
   /** Versions people published from this app's share links. */

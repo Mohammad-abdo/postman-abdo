@@ -1,5 +1,6 @@
 import { commandBatch } from '../../shared/testapp/design/component-commands';
 import { studioTurnSchema } from '../../shared/testapp/studio-chat';
+import { studioV2TurnSchema } from '../../shared/testapp/v2';
 import { Router } from 'express';
 import { validateBody } from '../../core/middleware/validate.middleware';
 import { testAppController as c } from './testapp.controller';
@@ -9,7 +10,7 @@ import { abService } from './ab.service';
 import { z } from 'zod';
 import { audit } from '../../core/audit/audit.service';
 import { currentUserId } from '../../core/middleware/auth.middleware';
-import { realInvokeSchema, rulesSchema, runSchema, analyzeSchema, createSessionSchema, createTestAppSchema, invokeSchema, overrideSchema, regenerateSchema, resetSchema, updateTestAppSchema } from './testapp.schema';
+import { applyV2CommandsSchema, realInvokeSchema, rulesSchema, runSchema, analyzeSchema, createSessionSchema, createTestAppSchema, invokeSchema, overrideSchema, regenerateSchema, resetSchema, saveAnyDesignSchema, updateTestAppSchema } from './testapp.schema';
 import { testAppService } from './testapp.service';
 import { saveDesignSchema } from '../../shared/testapp/design/customize';
 
@@ -50,7 +51,9 @@ testAppRoutes.get('/:id/report', async (req, res) => res.json(await testAppServi
 testAppRoutes.post('/:id/report', validateBody(saveDesignSchema), async (req, res) => res.json(await testAppService.report(currentUserId(req), String(req.params.id), req.body.customization)));
 
 testAppRoutes.post('/:id/design/commands', validateBody(commandBatch), async (req, res) => res.json(await testAppService.componentCommands(currentUserId(req), String(req.params.id), req.body)));
-testAppRoutes.put('/:id/design', validateBody(saveDesignSchema), async (req, res) => res.json(await testAppService.saveDesign(currentUserId(req), String(req.params.id), req.body.customization, req.body.expected)));
+testAppRoutes.put('/:id/design', validateBody(saveAnyDesignSchema), async (req, res) => res.json(await testAppService.saveDesign(currentUserId(req), String(req.params.id), req.body.customization, req.body.expected)));
+testAppRoutes.get('/:id/design-v2', async (req, res) => res.json(await testAppService.readDesignV2(currentUserId(req), String(req.params.id))));
+testAppRoutes.post('/:id/design-v2/commands', validateBody(applyV2CommandsSchema), async (req, res) => res.json(await testAppService.applyV2Commands(currentUserId(req), String(req.params.id), req.body)));
 testAppRoutes.get('/:id/remixes', async (req, res) => res.json(await testAppService.remixes(currentUserId(req), String(req.params.id))));
 testAppRoutes.get('/:id/shares', async (req, res) => res.json(await shareService.list(currentUserId(req), String(req.params.id))));
 testAppRoutes.post('/:id/shares', validateBody(createShareSchema), async (req, res) => {
@@ -74,6 +77,9 @@ testAppRoutes.get('/:id/ab', async (req, res) => res.json(await abService.result
 testAppRoutes.delete('/:id/ab', async (req, res) => res.json(await abService.reset(currentUserId(req), String(req.params.id), typeof req.query.experiment === 'string' ? req.query.experiment.slice(0, 60) : undefined)));
 testAppRoutes.post('/:id/ai/studio', validateBody(studioTurnSchema), async (req, res) => {
   res.json(await aiService.studioTurn(currentUserId(req), String(req.params.id), req.body));
+});
+testAppRoutes.post('/:id/ai/studio-v2', validateBody(studioV2TurnSchema), async (req, res) => {
+  res.json(await aiService.studioV2Turn(currentUserId(req), String(req.params.id), req.body));
 });
 const aiDesignSchema = z.object({ mode: z.enum(['design', 'edit', 'redesign', 'text']), prompt: z.string().trim().max(1000).default(''), current: z.any().optional(), focus: z.string().max(200).optional(), image: z.string().max(1_400_000).optional() });
 testAppRoutes.post('/:id/ai/design', validateBody(aiDesignSchema), async (req, res) => {

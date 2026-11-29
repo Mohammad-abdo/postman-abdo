@@ -1,5 +1,17 @@
 import { z } from 'zod';
 import { id } from '../../shared/validation/common.schema';
+import { customizationSchema } from '../../shared/testapp/design/customize';
+import { appDefinitionV2Schema, commandBatchSchema } from '../../shared/testapp/v2';
+
+export const saveAnyDesignSchema = z.object({
+  customization: z.union([customizationSchema, appDefinitionV2Schema]).nullable(),
+});
+
+export const applyV2CommandsSchema = z.object({
+  commands: commandBatchSchema,
+  expectedRevision: z.number().int().min(0).optional(),
+  requestId: z.string().trim().min(1).max(120).optional(),
+});
 
 const scenario = z.enum(['success', 'empty', 'validation', 'unauthorized', 'notFound', 'serverError']);
 
