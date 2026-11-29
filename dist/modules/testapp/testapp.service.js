@@ -5,6 +5,7 @@ exports.pruneTestAppSessions = pruneTestAppSessions;
 const node_util_1 = require("node:util");
 const client_1 = require("@prisma/client");
 const component_commands_1 = require("../../shared/testapp/design/component-commands");
+const v2_1 = require("../../shared/testapp/v2");
 const prisma_1 = require("../../core/database/prisma");
 const http_error_1 = require("../../core/errors/http-error");
 const contract_1 = require("../../shared/testapp/contract");
@@ -199,6 +200,48 @@ exports.testAppService = {
         if (!updated.count)
             throw (0, http_error_1.Conflict)('The app changed during save. Reload and retry.');
         return { customization };
+    },
+    /** Non-mutating version-aware reader: returns AppDefinitionV2 in memory without overwriting V1 storage. */
+    async readDesignV2(userId, id) {
+        const app = await access(userId, id);
+        const settings = settingsOf(app);
+        const read = (0, v2_1.readAppDefinition)(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+        if (!read.ok)
+            throw (0, http_error_1.BadRequest)(read.error);
+        return { definition: read.definition, sourceVersion: read.sourceVersion };
+    },
+    /** Applies an atomic V2 command batch with expectedRevision concurrency, requestId idempotency, and V1 preservation. */
+    async applyV2Commands(userId, id, input) {
+        const app = await access(userId, id, true);
+        const settings = { ...settingsOf(app) };
+        const lastReq = settings.lastV2CommandResult;
+        if (input.requestId && lastReq?.requestId === input.requestId) {
+            return lastReq.result;
+        }
+        const current = (0, v2_1.readAppDefinition)(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+        if (!current.ok)
+            throw (0, http_error_1.BadRequest)(current.error);
+        const applied = (0, v2_1.applyCommandBatch)(current.definition, input.commands, { expectedRevision: input.expectedRevision });
+        if (!applied.ok) {
+            if (applied.code === 'REVISION_CONFLICT')
+                throw (0, http_error_1.Conflict)(applied.error);
+            throw (0, http_error_1.BadRequest)(applied.error);
+        }
+        if (settings.design?.v !== 2 && settings.previousV1 === undefined) {
+            settings.previousV1 = settings.design ?? null;
+        }
+        const result = { definition: applied.definition, inverseBatch: applied.inverseBatch, changes: applied.changes };
+        settings.design = applied.definition;
+        if (input.requestId) {
+            settings.lastV2CommandResult = { requestId: input.requestId, result };
+        }
+        const updated = await prisma_1.prisma.testApp.updateMany({
+            where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? client_1.Prisma.AnyNull : app.settings } },
+            data: { settings: (0, prisma_1.json)(settings) },
+        });
+        if (!updated.count)
+            throw (0, http_error_1.Conflict)('The app changed during save. Reload and retry.');
+        return result;
     },
     /** Versions people published from this app's share links. */
     async remixes(userId, id) {

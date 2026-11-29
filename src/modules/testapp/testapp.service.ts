@@ -192,7 +192,14 @@ export const testAppService = {
     const app = await access(userId, id, true);
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
     if (expected !== undefined && !isDeepStrictEqual(expected, settings.design ?? null)) throw Conflict('The saved design changed. Reload before saving.');
-    if (customization?.v === 2 && (settings.design as { v?: number } | undefined)?.v !== 2) settings.previousV1 = settings.design ?? null;
+    const existing = settings.design as { v?: number; revision?: number } | undefined;
+    if (customization?.v === 2 && existing?.v === 2 && expected === undefined && 'screens' in customization) {
+      const incomingRev = (customization as { revision?: number }).revision ?? 0;
+      if (incomingRev <= (existing.revision ?? 0)) {
+        throw Conflict(`Stale V2 revision: incoming ${incomingRev}, current is ${existing.revision ?? 0}.`);
+      }
+    }
+    if (customization?.v === 2 && existing?.v !== 2) settings.previousV1 = settings.design ?? null;
     if (customization) settings.design = customization;
     else delete settings.design;
     const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
@@ -217,8 +224,12 @@ export const testAppService = {
   ) {
     const app = await access(userId, id, true);
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
-    const lastReq = settings.lastV2CommandResult as { requestId: string; result: unknown } | undefined;
+    const payloadHash = input.requestId ? hashOf({ commands: input.commands, expectedRevision: input.expectedRevision }) : undefined;
+    const lastReq = settings.lastV2CommandResult as { requestId: string; payloadHash?: string; result: unknown } | undefined;
     if (input.requestId && lastReq?.requestId === input.requestId) {
+      if (lastReq.payloadHash !== payloadHash) {
+        throw Conflict('Request ID was already used with a different command payload.');
+      }
       return lastReq.result as { definition: AppDefinitionV2; inverseBatch: unknown[]; changes: string[] };
     }
     const current = readAppDefinition(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
@@ -234,7 +245,7 @@ export const testAppService = {
     const result = { definition: applied.definition, inverseBatch: applied.inverseBatch, changes: applied.changes };
     settings.design = applied.definition;
     if (input.requestId) {
-      settings.lastV2CommandResult = { requestId: input.requestId, result };
+      settings.lastV2CommandResult = { requestId: input.requestId, payloadHash, result };
     }
     const updated = await prisma.testApp.updateMany({
       where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : (app.settings as Prisma.InputJsonValue) } },

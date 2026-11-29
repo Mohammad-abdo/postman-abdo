@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { prisma } from '../../core/database/prisma';
 import { Forbidden, HttpError, NotFound, Unauthorized } from '../../core/errors/http-error';
 import { publicSchema } from '../../shared/testapp/public';
-import { publishRemixSchema } from '../../shared/testapp/design/customize';
+import { publishAnyRemixSchema } from './testapp.schema';
 
 const MAX_REMIXES = 500;
 import { withDesign } from '../../shared/testapp/design/design';
@@ -125,7 +125,7 @@ export const shareService = {
   },
 
   /** A visitor publishes their own design of the shared app; it gets its own link. */
-  async publishRemix(token: string, unlock: string | undefined, input: z.infer<typeof publishRemixSchema>) {
+  async publishRemix(token: string, unlock: string | undefined, input: z.infer<typeof publishAnyRemixSchema>) {
     const share = await shareService.resolve(token);
     shareService.assertUnlocked(share, unlock);
     const count = await prisma.testAppRemix.count({ where: { shareId: share.id } });

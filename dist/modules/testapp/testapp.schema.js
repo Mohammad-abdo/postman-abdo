@@ -1,8 +1,18 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.runSchema = exports.resetSchema = exports.invokeSchema = exports.createSessionSchema = exports.regenerateSchema = exports.overrideSchema = exports.realInvokeSchema = exports.rulesSchema = exports.updateTestAppSchema = exports.customTestSchema = exports.createTestAppSchema = exports.analyzeSchema = void 0;
+exports.runSchema = exports.resetSchema = exports.invokeSchema = exports.createSessionSchema = exports.regenerateSchema = exports.overrideSchema = exports.realInvokeSchema = exports.rulesSchema = exports.updateTestAppSchema = exports.customTestSchema = exports.createTestAppSchema = exports.analyzeSchema = exports.applyV2CommandsSchema = exports.saveAnyDesignSchema = void 0;
 const zod_1 = require("zod");
 const common_schema_1 = require("../../shared/validation/common.schema");
+const customize_1 = require("../../shared/testapp/design/customize");
+const v2_1 = require("../../shared/testapp/v2");
+exports.saveAnyDesignSchema = zod_1.z.object({
+    customization: zod_1.z.union([customize_1.customizationSchema, v2_1.appDefinitionV2Schema]).nullable(),
+});
+exports.applyV2CommandsSchema = zod_1.z.object({
+    commands: v2_1.commandBatchSchema,
+    expectedRevision: zod_1.z.number().int().min(0).optional(),
+    requestId: zod_1.z.string().trim().min(1).max(120).optional(),
+});
 const scenario = zod_1.z.enum(['success', 'empty', 'validation', 'unauthorized', 'notFound', 'serverError']);
 exports.analyzeSchema = zod_1.z.object({ collectionId: common_schema_1.id });
 exports.createTestAppSchema = zod_1.z.object({

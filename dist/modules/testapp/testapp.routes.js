@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.testAppRoutes = void 0;
 const component_commands_1 = require("../../shared/testapp/design/component-commands");
 const studio_chat_1 = require("../../shared/testapp/studio-chat");
+const v2_1 = require("../../shared/testapp/v2");
 const express_1 = require("express");
 const validate_middleware_1 = require("../../core/middleware/validate.middleware");
 const testapp_controller_1 = require("./testapp.controller");
@@ -46,7 +47,9 @@ exports.testAppRoutes.get('/:id/coverage', testapp_controller_1.testAppControlle
 exports.testAppRoutes.get('/:id/report', async (req, res) => res.json(await testapp_service_1.testAppService.report((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.post('/:id/report', (0, validate_middleware_1.validateBody)(customize_1.saveDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.report((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization)));
 exports.testAppRoutes.post('/:id/design/commands', (0, validate_middleware_1.validateBody)(component_commands_1.commandBatch), async (req, res) => res.json(await testapp_service_1.testAppService.componentCommands((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body)));
-exports.testAppRoutes.put('/:id/design', (0, validate_middleware_1.validateBody)(customize_1.saveDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.saveDesign((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization, req.body.expected)));
+exports.testAppRoutes.put('/:id/design', (0, validate_middleware_1.validateBody)(testapp_schema_1.saveAnyDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.saveDesign((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization, req.body.expected)));
+exports.testAppRoutes.get('/:id/design-v2', async (req, res) => res.json(await testapp_service_1.testAppService.readDesignV2((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
+exports.testAppRoutes.post('/:id/design-v2/commands', (0, validate_middleware_1.validateBody)(testapp_schema_1.applyV2CommandsSchema), async (req, res) => res.json(await testapp_service_1.testAppService.applyV2Commands((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body)));
 exports.testAppRoutes.get('/:id/remixes', async (req, res) => res.json(await testapp_service_1.testAppService.remixes((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.get('/:id/shares', async (req, res) => res.json(await share_service_1.shareService.list((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.post('/:id/shares', (0, validate_middleware_1.validateBody)(share_service_1.createShareSchema), async (req, res) => {
@@ -69,6 +72,9 @@ exports.testAppRoutes.get('/:id/ab', async (req, res) => res.json(await ab_servi
 exports.testAppRoutes.delete('/:id/ab', async (req, res) => res.json(await ab_service_1.abService.reset((0, auth_middleware_1.currentUserId)(req), String(req.params.id), typeof req.query.experiment === 'string' ? req.query.experiment.slice(0, 60) : undefined)));
 exports.testAppRoutes.post('/:id/ai/studio', (0, validate_middleware_1.validateBody)(studio_chat_1.studioTurnSchema), async (req, res) => {
     res.json(await ai_service_1.aiService.studioTurn((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body));
+});
+exports.testAppRoutes.post('/:id/ai/studio-v2', (0, validate_middleware_1.validateBody)(v2_1.studioV2TurnSchema), async (req, res) => {
+    res.json(await ai_service_1.aiService.studioV2Turn((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body));
 });
 const aiDesignSchema = zod_1.z.object({ mode: zod_1.z.enum(['design', 'edit', 'redesign', 'text']), prompt: zod_1.z.string().trim().max(1000).default(''), current: zod_1.z.any().optional(), focus: zod_1.z.string().max(200).optional(), image: zod_1.z.string().max(1_400_000).optional() });
 exports.testAppRoutes.post('/:id/ai/design', (0, validate_middleware_1.validateBody)(aiDesignSchema), async (req, res) => {

@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response, Router } from 'express';
 import { validateBody } from '../../core/middleware/validate.middleware';
-import { publishRemixSchema } from '../../shared/testapp/design/customize';
+import { publishAnyRemixSchema } from './testapp.schema';
 import { abEventsSchema, abService } from './ab.service';
 import { publicInvokeSchema, publicSessionSchema, shareService, unlockSchema } from './share.service';
 
@@ -25,7 +25,7 @@ publicTestAppRoutes.post('/:token/ab', validateBody(abEventsSchema), async (req,
   shareService.assertUnlocked(share, unlock(req));
   res.json(await abService.record(share.testAppId, req.body));
 });
-publicTestAppRoutes.post('/:token/remixes', validateBody(publishRemixSchema), async (req, res) => res.status(201).json(await shareService.publishRemix(t(req), unlock(req), req.body)));
+publicTestAppRoutes.post('/:token/remixes', validateBody(publishAnyRemixSchema), async (req, res) => res.status(201).json(await shareService.publishRemix(t(req), unlock(req), req.body)));
 publicTestAppRoutes.post('/:token/sessions', validateBody(publicSessionSchema), async (req, res) => res.json(await shareService.openSession(t(req), unlock(req), req.body.seed)));
 publicTestAppRoutes.post('/:token/sessions/:sid/invoke', validateBody(publicInvokeSchema), async (req, res) => res.json(await shareService.invoke(t(req), unlock(req), String(req.params.sid), req.body)));
 publicTestAppRoutes.post('/:token/sessions/:sid/reset', async (req, res) => res.json(await shareService.reset(t(req), unlock(req), String(req.params.sid))));

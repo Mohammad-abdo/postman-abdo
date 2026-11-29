@@ -27,12 +27,18 @@ it('rejects a failed batch atomically, enforces resource limits and migrates wit
 
 it('manual and AI commands yield the same shareable definition, reject stale saves, and restore V1', async t => {
   const state = { id: 'app', workspaceId: 'workspace', currentVersionId: 'version', settings: { design: current }, updatedAt: new Date() };
-  t.mock.method(prisma.testApp, 'findUnique', async () => structuredClone(state));
-  t.mock.method(prisma.workspaceMember, 'findUnique', async () => ({ role: 'admin' }));
-  t.mock.method(prisma.testAppVersion, 'findFirst', async () => bundle);
-  t.mock.method(prisma.testAppVersion, 'findUnique', async () => bundle);
+  // Prisma delegates are proxies whose methods have no own property descriptors.
+  const stub = (delegate: any, name: string, fn: Function) => {
+    const previous = delegate[name];
+    delegate[name] = fn;
+    t.after(() => { delegate[name] = previous; });
+  };
+  stub(prisma.testApp, 'findUnique', async () => structuredClone(state));
+  stub(prisma.workspaceMember, 'findUnique', async () => ({ role: 'admin' }));
+  stub(prisma.testAppVersion, 'findFirst', async () => bundle);
+  stub(prisma.testAppVersion, 'findUnique', async () => bundle);
   t.mock.method(shareService, 'resolve', async () => ({ versionId: 'version', testAppId: 'app' }));
-  t.mock.method(prisma.testApp, 'updateMany', async ({ where, data }: any) => {
+  stub(prisma.testApp, 'updateMany', async ({ where, data }: any) => {
     assert.deepEqual(where.settings.equals, state.settings);
     state.settings = JSON.parse(JSON.stringify(data.settings));
     return { count: 1 };

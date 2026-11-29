@@ -5,6 +5,13 @@ import { appDefinitionV2Schema, commandBatchSchema } from '../../shared/testapp/
 
 export const saveAnyDesignSchema = z.object({
   customization: z.union([customizationSchema, appDefinitionV2Schema]).nullable(),
+  expected: z.union([customizationSchema, appDefinitionV2Schema]).nullable().optional(),
+});
+
+export const publishAnyRemixSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  author: z.string().trim().max(60).optional(),
+  customization: z.union([customizationSchema, appDefinitionV2Schema]),
 });
 
 export const applyV2CommandsSchema = z.object({
