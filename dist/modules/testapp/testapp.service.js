@@ -2,6 +2,9 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.testAppService = exports.TESTAPP_LIMITS = void 0;
 exports.pruneTestAppSessions = pruneTestAppSessions;
+const node_util_1 = require("node:util");
+const client_1 = require("@prisma/client");
+const component_commands_1 = require("../../shared/testapp/design/component-commands");
 const prisma_1 = require("../../core/database/prisma");
 const http_error_1 = require("../../core/errors/http-error");
 const contract_1 = require("../../shared/testapp/contract");
@@ -170,14 +173,31 @@ exports.testAppService = {
         return prisma_1.prisma.testAppVersion.findMany({ where: { testAppId: id }, orderBy: { version: 'desc' }, select: { id: true, version: true, sourceHash: true, contractVersion: true, ruleSetVersion: true, stats: true, createdAt: true } });
     },
     /** The owner's design studio changes (null resets to the generated design). */
-    async saveDesign(userId, id, customization) {
+    async componentCommands(userId, id, batch) {
+        const app = await access(userId, id, true);
+        const v = await version(id, app.currentVersionId);
+        const design = (0, design_1.withDesign)(v.schema, v.model).design;
+        try {
+            return { customization: (0, component_commands_1.applyComponentCommands)(batch, design) };
+        }
+        catch (error) {
+            throw (0, http_error_1.BadRequest)(error instanceof Error ? error.message : 'Invalid component command');
+        }
+    },
+    async saveDesign(userId, id, customization, expected) {
         const app = await access(userId, id, true);
         const settings = { ...settingsOf(app) };
+        if (expected !== undefined && !(0, node_util_1.isDeepStrictEqual)(expected, settings.design ?? null))
+            throw (0, http_error_1.Conflict)('The saved design changed. Reload before saving.');
+        if (customization?.v === 2 && !('previousV1' in settings))
+            settings.previousV1 = settings.design ?? null;
         if (customization)
             settings.design = customization;
         else
             delete settings.design;
-        await prisma_1.prisma.testApp.update({ where: { id }, data: { settings: (0, prisma_1.json)(settings) } });
+        const updated = await prisma_1.prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? client_1.Prisma.AnyNull : app.settings } }, data: { settings: (0, prisma_1.json)(settings) } });
+        if (!updated.count)
+            throw (0, http_error_1.Conflict)('The app changed during save. Reload and retry.');
         return { customization };
     },
     /** Versions people published from this app's share links. */

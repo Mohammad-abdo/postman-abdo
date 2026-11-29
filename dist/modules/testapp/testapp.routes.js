@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.testAppRoutes = void 0;
+const component_commands_1 = require("../../shared/testapp/design/component-commands");
 const studio_chat_1 = require("../../shared/testapp/studio-chat");
 const express_1 = require("express");
 const validate_middleware_1 = require("../../core/middleware/validate.middleware");
@@ -44,7 +45,8 @@ exports.testAppRoutes.get('/:id/runs/:rid/export', testapp_controller_1.testAppC
 exports.testAppRoutes.get('/:id/coverage', testapp_controller_1.testAppController.coverage);
 exports.testAppRoutes.get('/:id/report', async (req, res) => res.json(await testapp_service_1.testAppService.report((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.post('/:id/report', (0, validate_middleware_1.validateBody)(customize_1.saveDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.report((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization)));
-exports.testAppRoutes.put('/:id/design', (0, validate_middleware_1.validateBody)(customize_1.saveDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.saveDesign((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization)));
+exports.testAppRoutes.post('/:id/design/commands', (0, validate_middleware_1.validateBody)(component_commands_1.commandBatch), async (req, res) => res.json(await testapp_service_1.testAppService.componentCommands((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body)));
+exports.testAppRoutes.put('/:id/design', (0, validate_middleware_1.validateBody)(customize_1.saveDesignSchema), async (req, res) => res.json(await testapp_service_1.testAppService.saveDesign((0, auth_middleware_1.currentUserId)(req), String(req.params.id), req.body.customization, req.body.expected)));
 exports.testAppRoutes.get('/:id/remixes', async (req, res) => res.json(await testapp_service_1.testAppService.remixes((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.get('/:id/shares', async (req, res) => res.json(await share_service_1.shareService.list((0, auth_middleware_1.currentUserId)(req), String(req.params.id))));
 exports.testAppRoutes.post('/:id/shares', (0, validate_middleware_1.validateBody)(share_service_1.createShareSchema), async (req, res) => {

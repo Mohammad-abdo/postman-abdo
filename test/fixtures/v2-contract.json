@@ -1,0 +1,77 @@
+{
+  "v1Sample": {
+    "v": 1,
+    "dir": "rtl",
+    "theme": {
+      "mode": "light",
+      "primary": "#1E40AF",
+      "font": "Cairo"
+    },
+    "brand": {
+      "name": "متجر التجربة",
+      "tagline": "تسوق بسهولة"
+    },
+    "home": [
+      {
+        "id": "featured-products",
+        "type": "grid",
+        "title": "المنتجات المميزة",
+        "action": "getHome",
+        "dataPath": ["data", "featuredProducts"],
+        "roles": {
+          "title": "name",
+          "image": "image",
+          "price": "price"
+        },
+        "card": "product",
+        "columns": 2
+      },
+      {
+        "id": "store-faq",
+        "type": "faq",
+        "title": "الأسئلة الشائعة",
+        "qa": [
+          {
+            "q": "متى يصل الطلب؟",
+            "a": "خلال 48 ساعة."
+          }
+        ]
+      }
+    ],
+    "tabs": [
+      {
+        "id": "tab-home",
+        "label": "الرئيسية",
+        "icon": "home",
+        "screen": "home"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "type": "updateComponent",
+      "screenId": "home",
+      "componentId": "featured-products.title",
+      "patch": {
+        "props": {
+          "text": "عنوان البطاقة المحدث"
+        }
+      }
+    },
+    {
+      "type": "addComponent",
+      "screenId": "home",
+      "parentId": "featured-products.card",
+      "component": {
+        "id": "featured-products.cta",
+        "type": "Button",
+        "props": {
+          "label": "أضف للسلة"
+        }
+      }
+    }
+  ],
+  "expectedRevisionAfter": 2,
+  "expectedTitleText": "عنوان البطاقة المحدث",
+  "expectedAddedButtonId": "featured-products.cta"
+}

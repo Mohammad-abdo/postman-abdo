@@ -1,3 +1,4 @@
+import { commandBatch } from '../../shared/testapp/design/component-commands';
 import { studioTurnSchema } from '../../shared/testapp/studio-chat';
 import { Router } from 'express';
 import { validateBody } from '../../core/middleware/validate.middleware';
@@ -48,7 +49,8 @@ testAppRoutes.get('/:id/coverage', c.coverage);
 testAppRoutes.get('/:id/report', async (req, res) => res.json(await testAppService.report(currentUserId(req), String(req.params.id))));
 testAppRoutes.post('/:id/report', validateBody(saveDesignSchema), async (req, res) => res.json(await testAppService.report(currentUserId(req), String(req.params.id), req.body.customization)));
 
-testAppRoutes.put('/:id/design', validateBody(saveDesignSchema), async (req, res) => res.json(await testAppService.saveDesign(currentUserId(req), String(req.params.id), req.body.customization)));
+testAppRoutes.post('/:id/design/commands', validateBody(commandBatch), async (req, res) => res.json(await testAppService.componentCommands(currentUserId(req), String(req.params.id), req.body)));
+testAppRoutes.put('/:id/design', validateBody(saveDesignSchema), async (req, res) => res.json(await testAppService.saveDesign(currentUserId(req), String(req.params.id), req.body.customization, req.body.expected)));
 testAppRoutes.get('/:id/remixes', async (req, res) => res.json(await testAppService.remixes(currentUserId(req), String(req.params.id))));
 testAppRoutes.get('/:id/shares', async (req, res) => res.json(await shareService.list(currentUserId(req), String(req.params.id))));
 testAppRoutes.post('/:id/shares', validateBody(createShareSchema), async (req, res) => {

@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { Prisma } from '@prisma/client';
+import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { json, prisma } from '../../core/database/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../core/errors/http-error';
@@ -173,12 +176,26 @@ export const testAppService = {
   },
 
   /** The owner's design studio changes (null resets to the generated design). */
-  async saveDesign(userId: string, id: string, customization: Customization | null) {
+  async componentCommands(userId: string, id: string, batch: Parameters<typeof applyComponentCommands>[0]) {
+    const app = await access(userId, id, true);
+    const v = await version(id, app.currentVersionId);
+    const design = withDesign(v.schema as any, v.model).design;
+    try {
+      return { customization: applyComponentCommands(batch, design!) };
+    } catch (error) {
+      throw BadRequest(error instanceof Error ? error.message : 'Invalid component command');
+    }
+  },
+
+  async saveDesign(userId: string, id: string, customization: Customization | null, expected?: Customization | null) {
     const app = await access(userId, id, true);
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
+    if (expected !== undefined && !isDeepStrictEqual(expected, settings.design ?? null)) throw Conflict('The saved design changed. Reload before saving.');
+    if (customization?.v === 2 && !('previousV1' in settings)) settings.previousV1 = settings.design ?? null;
     if (customization) settings.design = customization;
     else delete settings.design;
-    await prisma.testApp.update({ where: { id }, data: { settings: json(settings) } });
+    const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
+    if (!updated.count) throw Conflict('The app changed during save. Reload and retry.');
     return { customization };
   },
 

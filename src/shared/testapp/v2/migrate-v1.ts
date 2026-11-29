@@ -1,0 +1,232 @@
+/**
+ * V1 -> V2 Migration Adapter & Compatibility Reader.
+ * Converts V1 Customization (or null) into AppDefinitionV2 in memory without
+ * mutating or losing V1 data. Unsupported sections fall back to LegacySection.
+ */
+import type { Customization } from '../design/customize';
+import {
+  AppDefinitionV2,
+  ComponentNode,
+  DataSourceDef,
+  ScreenDef,
+  VisibilityRule,
+  appDefinitionV2Schema,
+} from './definition';
+
+type V1Section = NonNullable<Customization['home']>[number];
+
+const LIST_SECTION_TYPES = new Set(['auto', 'hero', 'chips', 'grid', 'rail', 'list', 'feed']);
+
+function mapVisibility(sec: V1Section): VisibilityRule | undefined {
+  if (sec.showIf) {
+    return { type: 'rule', rule: sec.showIf };
+  }
+  if (sec.showExpr) {
+    return { type: 'expr', expr: sec.showExpr };
+  }
+  if (sec.visibility === 'signedIn' || sec.visibility === 'guest') {
+    return { type: sec.visibility };
+  }
+  return undefined;
+}
+
+function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef>): ComponentNode {
+  const visibility = mapVisibility(sec);
+
+  if (LIST_SECTION_TYPES.has(sec.type) && sec.action) {
+    const dsId = `ds.${sec.id}`;
+    dataSources[dsId] = {
+      actionId: sec.action,
+      ...(sec.dataPath ? { path: sec.dataPath } : {}),
+      ...(sec.values ? { params: sec.values } : {}),
+      ...(sec.where ? { where: sec.where } : {}),
+      ...(sec.sort ? { sort: sec.sort } : {}),
+      ...(sec.limit ? { limit: sec.limit } : {}),
+    };
+
+    const cardChildren: ComponentNode[] = [];
+    const hidden = new Set(sec.look?.hide || []);
+
+    if (!hidden.has('image')) {
+      cardChildren.push({
+        id: `${sec.id}.image`,
+        type: 'Image',
+        props: { alt: sec.title || 'Item' },
+        style: { aspectRatio: 1, objectFit: sec.look?.fit || 'cover', borderRadius: 8 },
+        bindings: {
+          src: { scope: 'item', path: [sec.roles?.image || 'image'] },
+        },
+      });
+    }
+
+    if (!hidden.has('title')) {
+      cardChildren.push({
+        id: `${sec.id}.title`,
+        type: 'Text',
+        props: { text: sec.title || 'Title', variant: 'title' },
+        style: { fontSize: 14, fontWeight: 'semibold' },
+        bindings: {
+          text: { scope: 'item', path: [sec.roles?.title || 'name'] },
+        },
+      });
+    }
+
+    if (sec.roles?.price && !hidden.has('price')) {
+      cardChildren.push({
+        id: `${sec.id}.price`,
+        type: 'Text',
+        props: { text: '', variant: 'caption' },
+        style: { fontSize: 13 },
+        bindings: {
+          text: { scope: 'item', path: [sec.roles.price], transform: 'currency' },
+        },
+      });
+    }
+
+    const repeaterLayout =
+      sec.type === 'rail' || sec.look?.layout === 'scroll'
+        ? 'scroll'
+        : sec.type === 'grid' || sec.look?.layout === 'grid'
+          ? 'grid'
+          : 'stack';
+
+    const containerChildren: ComponentNode[] = [];
+    if (sec.title && !sec.style?.hideTitle) {
+      containerChildren.push({
+        id: `${sec.id}.heading`,
+        type: 'Text',
+        props: { text: sec.title, variant: 'heading' },
+        style: { fontSize: sec.style?.titleSize || 18, fontWeight: 'bold' },
+      });
+    }
+
+    containerChildren.push({
+      id: `${sec.id}.repeater`,
+      type: 'Repeater',
+      props: {
+        source: dsId,
+        layout: repeaterLayout,
+        columns: sec.columns || sec.look?.columns || (repeaterLayout === 'grid' ? 2 : 1),
+        card: sec.card || 'product',
+      },
+      layout: {
+        direction: repeaterLayout === 'scroll' ? 'row' : 'column',
+        gap: sec.look?.gap ?? 10,
+      },
+      children: [
+        {
+          id: `${sec.id}.card`,
+          type: 'Container',
+          layout: { direction: 'column', gap: 6, align: 'stretch' },
+          style: { borderRadius: 12, padding: 10 },
+          children: cardChildren,
+        },
+      ],
+    });
+
+    return {
+      id: sec.id,
+      type: 'Container',
+      props: { migratedFrom: sec.type },
+      layout: { direction: 'column', gap: 8, align: 'stretch' },
+      ...(visibility ? { visibility } : {}),
+      children: containerChildren,
+    };
+  }
+
+  return {
+    id: sec.id,
+    type: 'LegacySection',
+    props: { section: sec },
+    ...(visibility ? { visibility } : {}),
+  };
+}
+
+export function v1ToV2(
+  v1: Customization | null | undefined,
+  options: { sourceVersionId?: string; revision?: number; direction?: 'ltr' | 'rtl' } = {}
+): AppDefinitionV2 {
+  const dataSources: Record<string, DataSourceDef> = {};
+  const homeSections = v1?.home || [];
+
+  const homeScreen: ScreenDef = {
+    id: 'home',
+    title: 'Home',
+    icon: 'home',
+    kind: 'home',
+    params: {},
+    root: {
+      id: 'home.root',
+      type: 'Container',
+      layout: { direction: 'column', gap: 12, align: 'stretch' },
+      children: homeSections.map((sec) => sectionToNode(sec, dataSources)),
+    },
+  };
+
+  const extraScreens: ScreenDef[] = (v1?.pages || []).map((p) => ({
+    id: p.id,
+    title: p.title,
+    icon: p.icon,
+    kind: 'page',
+    params: {},
+    ...(p.background ? { background: p.background } : {}),
+    ...(p.hideHeader !== undefined ? { hideHeader: p.hideHeader } : {}),
+    root: {
+      id: `${p.id}.root`,
+      type: 'Container',
+      layout: { direction: 'column', gap: 12, align: 'stretch' },
+      children: p.sections.map((sec) => sectionToNode(sec, dataSources)),
+    },
+  }));
+
+  const def: AppDefinitionV2 = {
+    v: 2,
+    sourceVersionId: options.sourceVersionId || 'v1-migrated',
+    revision: options.revision ?? 0,
+    entryScreen: 'home',
+    theme: {
+      direction: v1?.dir || options.direction || 'ltr',
+      ...(v1?.theme || {}),
+    },
+    tokens: {},
+    ...(v1?.brand ? { brand: v1.brand } : {}),
+    ...(v1?.splash ? { splash: v1.splash } : {}),
+    ...(v1?.login ? { login: v1.login } : {}),
+    ...(v1?.device ? { device: v1.device } : {}),
+    ...(v1?.ab ? { ab: v1.ab } : {}),
+    ...(v1?.css ? { css: v1.css } : {}),
+    dataSources,
+    state: {},
+    workflows: {},
+    reusableComponents: {},
+    ...(v1?.tabs ? { tabs: v1.tabs } : {}),
+    screens: [homeScreen, ...extraScreens],
+  };
+
+  return appDefinitionV2Schema.parse(def);
+}
+
+export function readAppDefinition(
+  raw: unknown,
+  options: { sourceVersionId?: string; direction?: 'ltr' | 'rtl' } = {}
+): { ok: true; definition: AppDefinitionV2; sourceVersion: 'empty' | 'v1' | 'v2' } | { ok: false; error: string } {
+  if (raw == null) {
+    return {
+      ok: true,
+      definition: v1ToV2(null, options),
+      sourceVersion: 'empty',
+    };
+  }
+  if (typeof raw === 'object' && raw !== null && (raw as { v?: unknown }).v === 2) {
+    const parsed = appDefinitionV2Schema.safeParse(raw);
+    if (!parsed.success) {
+      return { ok: false, error: parsed.error.issues[0]?.message || 'Invalid V2 definition' };
+    }
+    return { ok: true, definition: parsed.data, sourceVersion: 'v2' };
+  }
+  return {
+    ok: true,
+    definition: v1ToV2(raw as Customization, options),
+    sourceVersion: 'v1',
+  };
+}

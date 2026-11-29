@@ -5,6 +5,7 @@
  * other people's customizations.
  */
 import { z } from 'zod';
+import { definition } from './components';
 import { FONTS } from './look';
 
 const MAX_BYTES = 192 * 1024;
@@ -123,7 +124,8 @@ const section = z
 
 export const customizationSchema = z
   .object({
-    v: z.literal(1),
+    v: z.union([z.literal(1), z.literal(2)]),
+    components: definition.optional(),
     theme: z
       .object({
         mode: z.enum(['light', 'dark']),
@@ -229,11 +231,12 @@ export const customizationSchema = z
     ctas: z.record(id, z.object({ label: text(40), hidden: z.boolean() }).partial().strict()).optional(),
   })
   .strict()
+  .refine(v => v.v === 2 ? !!v.components : !v.components, 'Invalid component definition version')
   .refine((v) => Buffer.byteLength(JSON.stringify(v)) <= MAX_BYTES, `A design can be at most ${MAX_BYTES / 1024} KB`);
 
 export type Customization = z.infer<typeof customizationSchema>;
 
-export const saveDesignSchema = z.object({ customization: customizationSchema.nullable() });
+export const saveDesignSchema = z.object({ customization: customizationSchema.nullable(), expected: customizationSchema.nullable().optional() });
 export const publishRemixSchema = z.object({
   name: z.string().trim().min(1).max(80),
   author: z.string().trim().max(60).optional(),
