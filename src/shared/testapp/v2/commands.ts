@@ -83,6 +83,27 @@ const bindDataCmd = z
   })
   .strict();
 
+const defineReusableCmd = z
+  .object({
+    type: z.literal('defineReusable'),
+    screenId: stableId,
+    reusableId: stableId,
+    name: shortText(80),
+    /** Copies this component (and its subtree) into the library. */
+    componentId: stableId.optional(),
+    /** Used by Undo to restore a removed reusable component exactly. */
+    root: componentNodeSchema.optional(),
+  })
+  .strict();
+
+const removeReusableCmd = z
+  .object({
+    type: z.literal('removeReusable'),
+    screenId: stableId,
+    reusableId: stableId,
+  })
+  .strict();
+
 export const studioCommandSchema = z.discriminatedUnion('type', [
   addComponentCmd,
   updateComponentCmd,
@@ -90,6 +111,8 @@ export const studioCommandSchema = z.discriminatedUnion('type', [
   moveComponentCmd,
   duplicateComponentCmd,
   bindDataCmd,
+  defineReusableCmd,
+  removeReusableCmd,
 ]);
 export type StudioCommand = z.infer<typeof studioCommandSchema>;
 
@@ -129,6 +152,11 @@ function collectIds(node: ComponentNode, out = new Set<string>()): Set<string> {
   out.add(node.id);
   for (const child of node.children || []) collectIds(child, out);
   return out;
+}
+
+function usesInstance(node: ComponentNode, reusableId: string): boolean {
+  if (node.type === 'Instance' && (node.props as { ref?: unknown } | undefined)?.ref === reusableId) return true;
+  return [...(node.children || []), ...Object.values(node.slots || {}).flat()].some((c) => usesInstance(c, reusableId));
 }
 
 function isDescendant(root: ComponentNode, targetId: string): boolean {
@@ -274,6 +302,34 @@ function applySingle(
       };
     }
 
+    case 'defineReusable': {
+      if (def.reusableComponents[cmd.reusableId]) throw new Error(`Reusable component "${cmd.reusableId}" already exists.`);
+      let root = cmd.root ? structuredClone(cmd.root) : undefined;
+      if (!root) {
+        if (!cmd.componentId) throw new Error('defineReusable needs componentId or root.');
+        const loc = findNode(screen.root, cmd.componentId);
+        if (!loc) throw new Error(`Component "${cmd.componentId}" not found on screen "${cmd.screenId}".`);
+        root = structuredClone(loc.node);
+      }
+      def.reusableComponents[cmd.reusableId] = { name: cmd.name, root, slots: [] };
+      return {
+        inverse: { type: 'removeReusable', screenId: cmd.screenId, reusableId: cmd.reusableId },
+        summary: `Saved "${cmd.name}" as a reusable component`,
+      };
+    }
+
+    case 'removeReusable': {
+      const existing = def.reusableComponents[cmd.reusableId];
+      if (!existing) throw new Error(`Reusable component "${cmd.reusableId}" not found.`);
+      const used = def.screens.some((sc) => usesInstance(sc.root, cmd.reusableId));
+      if (used) throw new Error(`Reusable component "${cmd.reusableId}" is still used on a screen.`);
+      delete def.reusableComponents[cmd.reusableId];
+      return {
+        inverse: { type: 'defineReusable', screenId: cmd.screenId, reusableId: cmd.reusableId, name: existing.name, root: existing.root },
+        summary: `Removed reusable component "${existing.name}"`,
+      };
+    }
+
     case 'bindData': {
       const loc = findNode(screen.root, cmd.componentId);
       if (!loc) throw new Error(`Component "${cmd.componentId}" not found on screen "${cmd.screenId}".`);
@@ -346,6 +402,7 @@ export function applyCommandBatch(
   for (const screen of schemaCheck.data.screens) {
     validateComponentAgainstRegistry(screen.root, regErrors);
   }
+  for (const reusable of Object.values(schemaCheck.data.reusableComponents)) validateComponentAgainstRegistry(reusable.root, regErrors);
   if (regErrors.length > 0) {
     return {
       ok: false,

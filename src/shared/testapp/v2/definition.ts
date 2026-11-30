@@ -23,6 +23,11 @@ export const COMPONENT_TYPES = [
   'Image',
   'Button',
   'Repeater',
+  'Input',
+  'Icon',
+  'Divider',
+  'Badge',
+  'Instance',
   'LegacySection',
 ] as const;
 export type ComponentType = (typeof COMPONENT_TYPES)[number];
@@ -379,6 +384,50 @@ export const appDefinitionV2Schema = z
     if (!screenIds.has(def.entryScreen)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['entryScreen'], message: `entryScreen "${def.entryScreen}" does not exist` });
     }
+    for (const [wid, wf] of Object.entries(def.workflows)) {
+      const ids = new Set(wf.steps.map((st) => st.id));
+      if (ids.size !== wf.steps.length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['workflows', wid], message: `Workflow "${wid}" has duplicate step ids` });
+      for (const st of wf.steps) {
+        for (const link of [st.onSuccess, st.onError]) {
+          if (link && !ids.has(link)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['workflows', wid], message: `Workflow "${wid}" step "${st.id}" points to missing step "${link}"` });
+        }
+      }
+    }
+    const instanceRefs = (node: ComponentNode): string[] => [
+      ...(node.type === 'Instance' ? [String((node.props as { ref?: unknown } | undefined)?.ref ?? '')] : []),
+      ...[...(node.children || []), ...Object.values(node.slots || {}).flat()].flatMap(instanceRefs),
+    ];
+    const graph = Object.fromEntries(Object.entries(def.reusableComponents).map(([id, r]) => [id, instanceRefs(r.root)]));
+    const missing = new Set<string>();
+    for (const refs of [...def.screens.map((sc) => instanceRefs(sc.root)), ...Object.values(graph)]) {
+      for (const ref of refs) if (!def.reusableComponents[ref]) missing.add(ref);
+    }
+    for (const ref of missing) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `An Instance refers to unknown reusable component "${ref}"` });
+    const visiting = new Set<string>();
+    const done = new Set<string>();
+    const cyclic = (id: string): boolean => {
+      if (done.has(id)) return false;
+      if (visiting.has(id)) return true;
+      visiting.add(id);
+      const loops = (graph[id] || []).some((r) => graph[r] && cyclic(r));
+      visiting.delete(id);
+      done.add(id);
+      return loops;
+    };
+    for (const id of Object.keys(graph)) {
+      if (cyclic(id)) { ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Reusable component "${id}" contains itself` }); break; }
+    }
+    const checkTriggers = (node: ComponentNode) => {
+      for (const list of Object.values(node.actions || {})) {
+        for (const t of list) {
+          if (t.type === 'workflow' && (!t.workflowId || !def.workflows[t.workflowId])) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Component "${node.id}" runs unknown workflow "${t.workflowId ?? ''}"` });
+          }
+        }
+      }
+      for (const child of [...(node.children || []), ...Object.values(node.slots || {}).flat()]) checkTriggers(child);
+    };
+    for (const sc of def.screens) checkTriggers(sc.root);
     if (totalComponents > V2_LIMITS.maxTotalComponents) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Total components ${totalComponents} exceeds limit ${V2_LIMITS.maxTotalComponents}` });
     }

@@ -10,6 +10,7 @@ import {
   readAppDefinition,
   resolveStudioV2Turn,
   lintDefinition,
+  appDefinitionV2Schema,
   contrastRatio,
   v1ToV2,
 } from '../src/shared/testapp/v2';
@@ -275,4 +276,46 @@ test('Visual lint flags contrast, tiny text, tap targets, wide fixed widths and 
   const rules = lintDefinition(base).map((i) => `${i.componentId}:${i.rule}`);
   for (const expected of ['low:contrast', 'low:tiny-text', 'btn:tap-target', 'btn:overflow', 'rep:unbound-repeater']) assert.ok(rules.includes(expected), expected);
   assert.ok((contrastRatio('#000000', '#ffffff') ?? 0) > 20);
+});
+
+test('Definition rejects workflows with broken step links and components that run unknown workflows', () => {
+  const base = JSON.parse(JSON.stringify(v1ToV2(sampleV1Shop, { revision: 1 })));
+  base.workflows = { w: { trigger: 'manual', steps: [{ id: 'a', kind: 'toast', config: {}, onSuccess: 'missing' }] } };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, false);
+  base.workflows = { w: { trigger: 'manual', steps: [{ id: 'a', kind: 'toast', config: {} }] } };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, true);
+  base.screens[0].root.actions = { onPress: [{ type: 'workflow', workflowId: 'nope' }] };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, false);
+  base.screens[0].root.actions = { onPress: [{ type: 'workflow', workflowId: 'w' }] };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, true);
+});
+
+test('New components validate, reusable components round-trip with Undo, and broken or cyclic Instances are rejected', () => {
+  const base = v1ToV2(sampleV1Shop, { revision: 1 });
+  const add = applyCommandBatch(base, [
+    { type: 'addComponent', screenId: 'home', parentId: base.screens[0].root.id, component: { id: 'inp', type: 'Input', props: { stateKey: 'email', label: 'Email' } } },
+    { type: 'addComponent', screenId: 'home', parentId: base.screens[0].root.id, component: { id: 'bdg', type: 'Badge', props: { text: 'New' } } },
+    { type: 'addComponent', screenId: 'home', parentId: base.screens[0].root.id, component: { id: 'div', type: 'Divider' } },
+  ]);
+  assert.ok(add.ok, add.ok ? '' : add.error);
+  if (!add.ok) return;
+  const def = applyCommandBatch(add.definition, [{ type: 'defineReusable', screenId: 'home', reusableId: 'badge-card', name: 'Badge card', componentId: 'bdg' }]);
+  assert.ok(def.ok);
+  if (!def.ok) return;
+  assert.equal(def.definition.reusableComponents['badge-card'].root.id, 'bdg');
+  const inst = applyCommandBatch(def.definition, [{ type: 'addComponent', screenId: 'home', parentId: base.screens[0].root.id, component: { id: 'inst1', type: 'Instance', props: { ref: 'badge-card' } } }]);
+  assert.ok(inst.ok);
+  if (!inst.ok) return;
+  // a reusable component that is still used cannot be removed
+  assert.equal(applyCommandBatch(inst.definition, [{ type: 'removeReusable', screenId: 'home', reusableId: 'badge-card' }]).ok, false);
+  // an unknown reference is rejected
+  assert.equal(applyCommandBatch(add.definition, [{ type: 'addComponent', screenId: 'home', parentId: base.screens[0].root.id, component: { id: 'bad', type: 'Instance', props: { ref: 'nope' } } }]).ok, false);
+  // Undo of defineReusable removes it again
+  const undone = applyCommandBatch(def.definition, def.inverseBatch);
+  assert.ok(undone.ok);
+  if (undone.ok) assert.equal(Object.keys(undone.definition.reusableComponents).length, 0);
+  // a cycle is rejected by the schema
+  const cyc = JSON.parse(JSON.stringify(def.definition));
+  cyc.reusableComponents['badge-card'].root = { id: 'wrap', type: 'Container', children: [{ id: 'self', type: 'Instance', props: { ref: 'badge-card' } }] };
+  assert.equal(appDefinitionV2Schema.safeParse(cyc).success, false);
 });

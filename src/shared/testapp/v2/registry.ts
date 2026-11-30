@@ -8,7 +8,7 @@ import type { ComponentLayout, ComponentNode, ComponentStyle, ComponentType } fr
 export interface ComponentSpec {
   type: ComponentType;
   label: string;
-  category: 'layout' | 'basic' | 'data' | 'legacy';
+  category: 'layout' | 'basic' | 'form' | 'data' | 'reuse' | 'legacy';
   allowsChildren: boolean;
   maxChildren?: number;
   bindableProps: readonly string[];
@@ -77,6 +77,63 @@ export const COMPONENT_REGISTRY: Record<ComponentType, ComponentSpec> = {
     supportsStates: ['loading'],
     defaultProps: { label: 'Action', variant: 'primary' },
     defaultStyle: { borderRadius: 10 },
+  },
+  Input: {
+    type: 'Input',
+    label: 'Input',
+    category: 'form',
+    allowsChildren: false,
+    bindableProps: ['placeholder', 'label'],
+    allowedEvents: ['onSubmit'],
+    supportsStates: [],
+    // The typed value lives in screen state under `stateKey`; workflows and bindings (scope "state") read it from there.
+    defaultProps: { stateKey: 'field', label: 'Label', placeholder: '', inputType: 'text' },
+    defaultStyle: { borderRadius: 10, padding: 10 },
+  },
+  Icon: {
+    type: 'Icon',
+    label: 'Icon',
+    category: 'basic',
+    allowsChildren: false,
+    bindableProps: [],
+    allowedEvents: ['onPress'],
+    supportsStates: [],
+    defaultProps: { name: 'star' },
+    defaultStyle: { fontSize: 24 },
+  },
+  Divider: {
+    type: 'Divider',
+    label: 'Divider',
+    category: 'basic',
+    allowsChildren: false,
+    bindableProps: [],
+    allowedEvents: [],
+    supportsStates: [],
+    defaultProps: {},
+    defaultStyle: { marginTop: 8, marginBottom: 8 },
+  },
+  Badge: {
+    type: 'Badge',
+    label: 'Badge',
+    category: 'basic',
+    allowsChildren: false,
+    bindableProps: ['text'],
+    allowedEvents: ['onPress'],
+    supportsStates: [],
+    defaultProps: { text: 'New' },
+    defaultStyle: { borderRadius: 999, paddingX: 10, paddingY: 4, fontSize: 12, fontWeight: 'semibold' },
+  },
+  Instance: {
+    type: 'Instance',
+    label: 'Reusable component',
+    category: 'reuse',
+    allowsChildren: false,
+    bindableProps: [],
+    allowedEvents: ['onPress'],
+    supportsStates: [],
+    // `ref` names an entry of definition.reusableComponents.
+    defaultProps: { ref: '' },
+    defaultStyle: {},
   },
   LegacySection: {
     type: 'LegacySection',
