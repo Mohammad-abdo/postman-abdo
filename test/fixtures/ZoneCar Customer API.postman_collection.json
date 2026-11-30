@@ -1,0 +1,4637 @@
+{
+  "info": {
+    "_postman_id": "cf90dacf-066a-4209-b5f9-fddeaaf42240",
+    "name": "ZoneCar Customer API",
+    "description": "Customer-facing APIs of the ZoneCar backend (auth, vehicles, insurance requests, towing, banners). Generated from the mounted routes; see ZoneCar-Customer-API-Coverage.md for what is tested, untested or missing. Contains no credentials; set the environment variables, sign in with phone + OTP, then run the folders in order.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "34052521",
+    "_collection_link": "https://go.postman.co/collection/34052521-cf90dacf-066a-4209-b5f9-fddeaaf42240?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "00 Authentication (phone + OTP)",
+      "item": [
+        {
+          "name": "A. Register (new customer) - run first",
+          "item": [
+            {
+              "name": "A1. Register - Request OTP with full registration data",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "const rnd = String(Date.now()).slice(-7) + Math.floor(Math.random() * 90 + 10);",
+                      "setVar('registrationPhone', '+9715' + rnd);",
+                      "setVar('regName', 'Postman Customer');",
+                      "setVar('regEmail', 'postman-' + rnd + '@example.test');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 429 or 503\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 429, 503]); });",
+                      "if (pm.response.code === 200) { pm.test('has expiresInSeconds and no tokens', function () { pm.expect(body.data.expiresInSeconds).to.be.a('number'); pm.expect(body.data).to.not.have.property('accessToken'); }); pm.test('OTP value is never returned', function () { pm.expect(JSON.stringify(body)).to.not.include('123456'); }); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{registrationPhone}}\",\n  \"registration\": {\n    \"name\": \"{{regName}}\",\n    \"email\": \"{{regEmail}}\",\n    \"acceptTerms\": true\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "request"
+                  ]
+                },
+                "description": "Screen 3 (Register). Validates name, phone, email and terms, checks for duplicates and parks the data on a server-side challenge (expires after CUSTOMER_REGISTRATION_TTL_SECONDS, default 30 min). No account is created and no tokens are issued yet. 409 PHONE_ALREADY_REGISTERED / EMAIL_ALREADY_REGISTERED if the data cannot be registered."
+              },
+              "response": []
+            },
+            {
+              "name": "A2. Resend OTP - Registration (phone only)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('registrationPhone')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 410 or 429\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 410, 429]); });",
+                      "if (pm.response.code === 200) { pm.test('has expiresInSeconds', function () { pm.expect(body.data.expiresInSeconds).to.be.a('number'); }); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{registrationPhone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "request"
+                  ]
+                },
+                "description": "Resend button on the Register OTP screen. Only the phone is sent: the server re-issues a code for the SAME stored registration (the registration session is not extended). Same rate limits as the first request. 410 REGISTRATION_EXPIRED when the registration session ran out - restart from A1."
+              },
+              "response": []
+            },
+            {
+              "name": "A3. Register - Verify OTP (phone + code only)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('registrationPhone')) { pm.execution.skipRequest(); }",
+                      "if (!pm.variables.get('otpCode')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 401 or 410 or 429\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 401, 410, 429]); });",
+                      "if (pm.response.code === 200) { pm.test('message is Registered', function () { pm.expect(body.message).to.eql('Registered'); }); pm.test('new, complete account with the stored data', function () { pm.expect(body.data.isNewAccount).to.eql(true); pm.expect(body.data.profileComplete).to.eql(true); pm.expect(body.data.account.name).to.eql(pm.variables.get('regName')); pm.expect(body.data.account.email).to.eql(String(pm.variables.get('regEmail')).toLowerCase()); }); pm.test('tokens issued', function () { pm.expect(body.data.accessToken).to.be.a('string'); pm.expect(body.data.refreshToken).to.be.a('string'); }); setVar('accessToken', body.data.accessToken); setVar('refreshToken', body.data.refreshToken); setVar('accountId', body.data.account.id); if (!pm.variables.get('phone')) { setVar('phone', pm.variables.get('registrationPhone')); } }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{registrationPhone}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/verify",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "verify"
+                  ]
+                },
+                "description": "Screen 4 (Register OTP). Sends ONLY phone and code. The account is created from the stored registration data, the phone is marked verified and tokens are issued. isNewAccount=true, profileComplete=true. Replaces accessToken/refreshToken with the new customer's. Skipped while `otpCode` is empty."
+              },
+              "response": []
+            },
+            {
+              "name": "A4. Get My Profile (after registration)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                      "if (!pm.variables.get('registrationPhone')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                      "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                      "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                      "pm.test('registered data persisted', function () { pm.expect(body.data.phone).to.eql(pm.variables.get('registrationPhone')); pm.expect(body.data.name).to.eql(pm.variables.get('regName')); pm.expect(body.data.email).to.eql(String(pm.variables.get('regEmail')).toLowerCase()); pm.expect(body.data.profileComplete).to.eql(true); pm.expect(body.data.phoneVerifiedAt).to.be.a('string'); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "me"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ],
+          "description": "Login and registration share the SAME two endpoints (POST /api/customer/auth/otp/request and /otp/verify); only the request body differs. Registration data (name, email, acceptTerms) is sent exactly once - in the OTP request - and kept server-side with the challenge. Verify always sends only { phone, code }. Resend = call OTP request again with only { phone }. On a local development server (DEV_OTP_ALLOW=true) the OTP is always 123456: set `otpCode` = 123456. No SMS is sent. In production the code arrives by SMS. Each run generates a fresh registrationPhone / regEmail. After A3 the new customer's tokens are stored, and `phone` is set to registrationPhone when empty so folder B can log in."
+        },
+        {
+          "name": "B. Login (existing customer)",
+          "item": [
+            {
+              "name": "B1. Login - Request OTP",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('phone')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 429 or 503\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 429, 503]); });",
+                      "if (pm.response.code === 200) { pm.test('has expiresInSeconds', function () { pm.expect(body.data.expiresInSeconds).to.be.a('number'); }); pm.test('OTP value is never returned', function () { pm.expect(JSON.stringify(body)).to.not.include('123456'); }); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "request"
+                  ]
+                },
+                "description": "Screen 1 (Login). Only the phone is sent. Rate limited per phone and per IP (429 OTP_RATE_LIMITED). 503 SMS_DELIVERY_UNAVAILABLE when the server has neither an SMS provider nor development OTP enabled."
+              },
+              "response": []
+            },
+            {
+              "name": "B2. Resend OTP - Login (phone only)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('phone')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 429\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 429]); });",
+                      "if (pm.response.code === 200) { pm.test('has expiresInSeconds', function () { pm.expect(body.data.expiresInSeconds).to.be.a('number'); }); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/request",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "request"
+                  ]
+                },
+                "description": "Resend button on the Login OTP screen: the same request as B1 (a login request already carries only the phone). Same rate limits."
+              },
+              "response": []
+            },
+            {
+              "name": "B3. Login - Verify OTP",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('phone')) { pm.execution.skipRequest(); }",
+                      "if (!pm.variables.get('otpCode')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200 or 401 or 429\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 401, 429]); });",
+                      "if (pm.response.code === 200) { pm.test('message is Signed in', function () { pm.expect(body.message).to.eql('Signed in'); }); pm.test('returns tokens and state flags', function () { pm.expect(body.data.accessToken).to.be.a('string'); pm.expect(body.data.refreshToken).to.be.a('string'); pm.expect(body.data.isNewAccount).to.eql(false); pm.expect(body.data.profileComplete).to.be.a('boolean'); }); setVar('accessToken', body.data.accessToken); setVar('refreshToken', body.data.refreshToken); setVar('accountId', body.data.account.id); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"phone\": \"{{phone}}\",\n  \"code\": \"{{otpCode}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/otp/verify",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "otp",
+                    "verify"
+                  ]
+                },
+                "description": "Screen 2 (Login OTP). Signs the existing customer in: isNewAccount=false, profile untouched, profileComplete reflects the stored state. Skipped while `otpCode` is empty."
+              },
+              "response": []
+            },
+            {
+              "name": "B4. Get My Profile",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                      "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                      "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                      "pm.test('profile has id, phone, email key and completion flag', function () { pm.expect(body.data.id).to.be.a('string'); pm.expect(body.data.phone).to.be.a('string'); pm.expect(body.data).to.have.property('email'); pm.expect(body.data.profileComplete).to.be.a('boolean'); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "me"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "B5. Refresh Session (rotates the refresh token)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('refreshToken')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                      "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                      "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                      "pm.test('rotated tokens returned', function () { pm.expect(body.data.accessToken).to.be.a('string'); pm.expect(body.data.refreshToken).to.not.eql(pm.variables.get('refreshToken')); });",
+                      "if (pm.response.code === 200) { setVar('accessToken', body.data.accessToken); setVar('refreshToken', body.data.refreshToken); }"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "noauth"
+                },
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/refresh",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "refresh"
+                  ]
+                },
+                "description": "Single-use refresh token: the response contains a NEW refresh token and the old one stops working. Re-using an old token revokes all customer sessions (REFRESH_TOKEN_REUSE)."
+              },
+              "response": []
+            }
+          ],
+          "description": "Login and registration share the SAME two endpoints (POST /api/customer/auth/otp/request and /otp/verify); only the request body differs. Registration data (name, email, acceptTerms) is sent exactly once - in the OTP request - and kept server-side with the challenge. Verify always sends only { phone, code }. Resend = call OTP request again with only { phone }. On a local development server (DEV_OTP_ALLOW=true) the OTP is always 123456: set `otpCode` = 123456. No SMS is sent. In production the code arrives by SMS. Login never creates an account: an unregistered phone gets 404 ACCOUNT_NOT_REGISTERED (send the user to Register). `phone` must be a registered customer (folder A sets it automatically when empty)."
+        },
+        {
+          "name": "D. Sign Out",
+          "item": [
+            {
+              "name": "D1. Sign Out",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('otpCode')) { pm.execution.skipRequest(); }",
+                      "const base = pm.variables.get('baseUrl');",
+                      "const phone = '+9718' + String(Date.now()).slice(-7) + Math.floor(Math.random() * 90 + 10);",
+                      "function post(path, body, cb) { pm.sendRequest({ url: base + path, method: 'POST', header: { 'Content-Type': 'application/json' }, body: { mode: 'raw', raw: JSON.stringify(body) } }, cb); }",
+                      "post('/api/customer/auth/otp/request', { phone: phone, registration: { name: 'Postman Signout', acceptTerms: true } }, function () { post('/api/customer/auth/otp/verify', { phone: phone, code: pm.variables.get('otpCode') }, function (err, res) { if (!err && res.code === 200) { setVar('signOutToken', res.json().data.accessToken); } }); });"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                      "pm.test('signed out', function () { pm.expect(body.data.loggedOut).to.eql(true); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{signOutToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/logout",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "logout"
+                  ]
+                },
+                "description": "Revokes the throw-away session only. Skipped while `otpCode` is empty."
+              },
+              "response": []
+            },
+            {
+              "name": "D2. Signed-out token is rejected (negative)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "if (!pm.variables.get('signOutToken')) { pm.execution.skipRequest(); }"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                      "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"status is 401\", function () { pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                      "pm.test('error code is SESSION_REVOKED', function () { pm.expect(body.code).to.eql('SESSION_REVOKED'); });"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{signOutToken}}",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/api/customer/auth/me",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "api",
+                    "customer",
+                    "auth",
+                    "me"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ],
+          "description": "Uses a throw-away session so signing out here does NOT revoke the tokens the rest of the collection uses. The pre-request script registers a separate throw-away customer (own phone, so no OTP rate limit is shared) with the development OTP `otpCode`."
+        }
+      ],
+      "description": "Customer authentication is phone + OTP only (no customer password). Login and registration share the SAME two endpoints (POST /api/customer/auth/otp/request and /otp/verify); only the request body differs. Registration data (name, email, acceptTerms) is sent exactly once - in the OTP request - and kept server-side with the challenge. Verify always sends only { phone, code }. Resend = call OTP request again with only { phone }. Sequence: A (register a new customer) -> B (log in again) -> C (negative tests) -> D (sign out a throw-away session). To run only login, set `phone` to a registered customer and skip A. On a local development server (DEV_OTP_ALLOW=true) the OTP is always 123456: set `otpCode` = 123456. No SMS is sent. In production the code arrives by SMS."
+    },
+    {
+      "name": "01 Vehicles (garage)",
+      "item": [
+        {
+          "name": "Vehicle catalog (makes, models, transmissions, fuel types)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "const makes = (body.data && body.data.makes) || [];",
+                  "const make = makes.find(function (m) { return m.models && m.models.length; });",
+                  "pm.test('catalog lists reference data', function () { pm.expect(body.data.transmissionTypes).to.be.an('array'); pm.expect(body.data.fuelTypes).to.be.an('array'); });",
+                  "if (make && body.data.transmissionTypes.length && body.data.fuelTypes.length) { setVar('makeId', make.id); setVar('modelId', make.models[0].id); setVar('transmissionTypeId', body.data.transmissionTypes[0].id); setVar('fuelTypeId', body.data.fuelTypes[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles",
+                "catalog"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }\nif (!pm.variables.get('makeId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }\nlet body = {}; try { body = pm.response.json(); } catch (e) {}\npm.test(\"status is 201 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([201, 409]); });\nif (pm.response.code === 201) { pm.test('vehicle returned', function () { pm.expect(body.data.id).to.be.a('string'); pm.expect(body.data.isDefault).to.be.a('boolean'); }); setVar('vehicleId', body.data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"makeId\": \"{{makeId}}\",\n  \"modelId\": \"{{modelId}}\",\n  \"year\": 2021,\n  \"transmissionTypeId\": \"{{transmissionTypeId}}\",\n  \"fuelTypeId\": \"{{fuelTypeId}}\",\n  \"nickname\": \"Postman car\",\n  \"color\": \"White\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List my vehicles (default first)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('list + pagination meta', function () { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta).to.have.keys('page', 'limit', 'total', 'totalPages'); });",
+                  "pm.test('at most one default', function () { pm.expect(body.data.filter(function (v) { return v.isDefault; }).length).to.be.at.most(1); });",
+                  "if (body.data && body.data.length && !pm.variables.get('vehicleId')) { setVar('vehicleId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('same vehicle', function () { pm.expect(body.data.id).to.eql(pm.variables.get('vehicleId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles/{{vehicleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles",
+                "{{vehicleId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('nickname updated', function () { pm.expect(body.data.nickname).to.eql('Renamed by Postman'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nickname\": \"Renamed by Postman\",\n  \"color\": \"Blue\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles/{{vehicleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles",
+                "{{vehicleId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Set default vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('secondVehicleId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('now default', function () { pm.expect(body.data.isDefault).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vehicles/{{secondVehicleId}}/default",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vehicles",
+                "{{secondVehicleId}}",
+                "default"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Owned vehicles. The default vehicle is only a preselection - any owned vehicle can be used for insurance or towing. Another customer's vehicle id always returns 404 VEHICLE_NOT_FOUND."
+    },
+    {
+      "name": "02 Insurance requests",
+      "item": [
+        {
+          "name": "Insurance requirements (slots, formats, limits, currency)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('eight slots, AED, 10 MB', function () { pm.expect(body.data.documentSlots.length).to.eql(8); pm.expect(body.data.currency).to.eql('AED'); pm.expect(body.data.maxDocumentBytes).to.eql(10485760); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/insurance/requirements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "insurance",
+                "requirements"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List eligible insurance companies",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('array of companies', function () { pm.expect(body.data).to.be.an('array'); });",
+                  "if (body.data && body.data.length) { setVar('companyId', body.data[0].id); } else { pm.environment.unset('companyId'); pm.collectionVariables.unset('companyId'); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/insurance/companies?type=NEW_REGISTRATION",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "insurance",
+                "companies"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "NEW_REGISTRATION"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create insurance request - ONE multipart call (data + 8 files)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('companyId')) { pm.execution.skipRequest(); }",
+                  "setVar('multipartKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 201\", function () { pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "pm.test('eight documents, right slots, no storage internals', function () { pm.expect(body.data.documents.length).to.eql(8); pm.expect(body.data.documents.map(function (d) { return d.type; }).sort()).to.eql(['DRIVING_LICENSE_BACK','DRIVING_LICENSE_FRONT','ID_BACK','ID_FRONT','VEHICLE_INSPECTION_BACK','VEHICLE_INSPECTION_FRONT','VEHICLE_POSSESSION_BACK','VEHICLE_POSSESSION_FRONT']); pm.expect(JSON.stringify(body)).to.not.include('storageKey'); pm.expect(pm.response.headers.get('Idempotency-Replayed')).to.eql('false'); });",
+                  "pm.test('reference is short INS-xxxxx', function () { pm.expect(body.data.requestNumber).to.match(/^INS-\\d{5,7}$/); });",
+                  "if (pm.response.code === 201) { setVar('multipartRequestId', body.data.id); setVar('multipartDocumentId', body.data.documents[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{multipartKey}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "userVehicleId",
+                  "value": "{{vehicleId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "type",
+                  "value": "NEW_REGISTRATION",
+                  "type": "text"
+                },
+                {
+                  "key": "companyIds",
+                  "value": "{{companyId}}",
+                  "type": "text",
+                  "description": "Repeat this row once per chosen insurer (same key, one id per row). A single JSON array string is also accepted."
+                },
+                {
+                  "key": "ID_FRONT",
+                  "type": "file",
+                  "src": "fixtures/sample.jpg"
+                },
+                {
+                  "key": "ID_BACK",
+                  "type": "file",
+                  "src": "fixtures/sample.png"
+                },
+                {
+                  "key": "DRIVING_LICENSE_FRONT",
+                  "type": "file",
+                  "src": "fixtures/sample.jpg"
+                },
+                {
+                  "key": "DRIVING_LICENSE_BACK",
+                  "type": "file",
+                  "src": "fixtures/sample.png"
+                },
+                {
+                  "key": "VEHICLE_POSSESSION_FRONT",
+                  "type": "file",
+                  "src": "fixtures/sample.pdf"
+                },
+                {
+                  "key": "VEHICLE_POSSESSION_BACK",
+                  "type": "file",
+                  "src": "fixtures/sample.pdf"
+                },
+                {
+                  "key": "VEHICLE_INSPECTION_FRONT",
+                  "type": "file",
+                  "src": "fixtures/sample.jpg"
+                },
+                {
+                  "key": "VEHICLE_INSPECTION_BACK",
+                  "type": "file",
+                  "src": "fixtures/sample.png"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/insurance/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "insurance",
+                "requests"
+              ]
+            },
+            "description": "ONE multipart/form-data call creates the request and uploads all eight documents. Text fields: userVehicleId, type (NEW_REGISTRATION | RENEWAL), companyIds (repeated rows, one insurer id each). File fields (exactly these names, one file each, JPG/PNG/PDF, max 10 MB per file): ID_FRONT, ID_BACK, DRIVING_LICENSE_FRONT, DRIVING_LICENSE_BACK, VEHICLE_POSSESSION_FRONT, VEHICLE_POSSESSION_BACK, VEHICLE_INSPECTION_FRONT, VEHICLE_INSPECTION_BACK. Header Idempotency-Key is required. Do NOT set Content-Type yourself - Postman generates it with the boundary. Retrying the same key + same files returns the original request (200, Idempotency-Replayed: true). Select your own files in each file row (relative fixtures/ samples are used by default)."
+          },
+          "response": []
+        },
+        {
+          "name": "List my insurance requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('list + meta', function () { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta.page).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/insurance/requests?page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "insurance",
+                "requests"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get insurance request (timeline + per-company state)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('insuranceRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('timeline has the four stages', function () { pm.expect(body.data.timeline.stages.map(function (s) { return s.key; })).to.eql(['REQUEST_RECEIVED','DOCUMENTS_UNDER_REVIEW','COMPANY_RESPONSES','PAYMENT_AND_POLICY']); });",
+                  "pm.test('only chosen companies, each with its own state', function () { pm.expect(body.data.companies.length).to.eql(1); pm.expect(body.data.companies[0].state).to.be.oneOf(['AWAITING_REVIEW','REVIEWING','OFFER_RECEIVED','DECLINED']); });",
+                  "pm.test('no storage internals', function () { pm.expect(JSON.stringify(body)).to.not.include('storageKey'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/insurance/requests/{{insuranceRequestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "insurance",
+                "requests",
+                "{{insuranceRequestId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Recommended: create the request AND upload all eight documents in ONE multipart call (items 'ONE multipart call' ... below). The older two-step flow (upload each slot, then JSON with documentIds) is still supported and is kept below, labeled LEGACY. Policies and payment are not implemented yet."
+    },
+    {
+      "name": "03 Towing",
+      "item": [
+        {
+          "name": "Request OTP (legacy towing path)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('phone')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 429 or 503\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 429, 503]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone\": \"{{phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/auth/otp/request",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "auth",
+                "otp",
+                "request"
+              ]
+            },
+            "description": "Legacy alias of /api/customer/auth/otp/request; kept for existing clients."
+          },
+          "response": []
+        },
+        {
+          "name": "Create tow quote",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"quote created or routing/rule rejection\", function () { pm.expect(pm.response.code).to.be.oneOf([201, 409, 422, 503]); });",
+                  "if (pm.response.code === 201) { pm.test('quote has fare', function () { pm.expect(body.data.quoteId).to.be.a('string'); pm.expect(body.data.fare.currency).to.be.a('string'); }); setVar('towQuoteId', body.data.quoteId); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickup\": {\n    \"latitude\": 25.2048,\n    \"longitude\": 55.2708,\n    \"address\": \"Sample pickup, Dubai\"\n  },\n  \"destination\": {\n    \"latitude\": 25.0657,\n    \"longitude\": 55.1713,\n    \"address\": \"Sample destination, Dubai\"\n  },\n  \"towType\": \"NORMAL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/quotes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "quotes"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Confirm tow request (cash)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towQuoteId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 201 or 200 or 409 or 422\", function () { pm.expect(pm.response.code).to.be.oneOf([201, 200, 409, 422]); });",
+                  "if (pm.response.code === 201 || pm.response.code === 200) { setVar('towRequestId', body.data.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quoteId\": \"{{towQuoteId}}\",\n  \"idempotencyKey\": \"{{idempotencyKey}}\",\n  \"userVehicleId\": \"{{vehicleId}}\",\n  \"vehicleCondition\": \"BROKEN_DOWN\",\n  \"paymentMethod\": \"CASH\",\n  \"notes\": \"Postman sample\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests"
+              ]
+            },
+            "description": "Any owned vehicle may be supplied; a vehicle owned by someone else is rejected."
+          },
+          "response": []
+        },
+        {
+          "name": "List my tow requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get tow request",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Tow tracking",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/tracking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "tracking"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Tow chat history",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 403 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 403, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "chat"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Send tow chat message",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 201 or 403 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([201, 403, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"body\": \"Hello from Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "chat"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Retry payment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 400 or 409 or 422\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409, 422]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/payments/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "payments",
+                "retry"
+              ]
+            },
+            "description": "Online-payment retry. For a CASH request the server rejects it; no real payment is created by this collection."
+          },
+          "response": []
+        },
+        {
+          "name": "Retry search",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 400 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/retry",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "retry"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Escalate to support",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 400 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Postman escalation sample\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/escalate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "escalate"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Rate completed tow",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 201 or 400 or 409 or 422\", function () { pm.expect(pm.response.code).to.be.oneOf([201, 400, 409, 422]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"comment\": \"Postman sample\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/rating",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "rating"
+              ]
+            },
+            "description": "Only possible after the tow is completed; expect 409/422 for a fresh request."
+          },
+          "response": []
+        },
+        {
+          "name": "Poll tow events",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "events"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel tow request",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('towRequestId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 400 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 400, 409]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/towing/requests/{{towRequestId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "towing",
+                "requests",
+                "{{towRequestId}}",
+                "cancel"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Existing towing customer APIs. Tow quotes currently use the towing settings currency (see coverage notes). Payment webhook and memory-capture endpoints are intentionally NOT in this collection."
+    },
+    {
+      "name": "04 Banners (public)",
+      "item": [
+        {
+          "name": "List live banners",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('banners array', function () { pm.expect(body.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/banners?placement=HOME",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "banners"
+              ],
+              "query": [
+                {
+                  "key": "placement",
+                  "value": "HOME"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Live banners for the home screen / app open. No authentication."
+    },
+    {
+      "name": "99 Sign out (run last)",
+      "item": [
+        {
+          "name": "Logout (current session)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "auth",
+                "logout"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Access token is rejected after logout (negative)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 401\", function () { pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "pm.test('error code is SESSION_REVOKED', function () { pm.expect(body.code).to.eql('SESSION_REVOKED'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "auth",
+                "me"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Revokes the current session / every customer session."
+    },
+    {
+      "name": "Banners and Home",
+      "item": [
+        {
+          "name": "List live banners",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('banners array', function () { pm.expect(body.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/banners?placement=HOME",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "banners"
+              ],
+              "query": [
+                {
+                  "key": "placement",
+                  "value": "HOME"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Marketplace config (public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('config has currency, deliveryFee and payment methods', function () { pm.expect(body.data.currency).to.be.a('string'); pm.expect(body.data.deliveryFee).to.match(/^\\d+\\.\\d{2}$/); pm.expect(body.data.paymentMethods).to.be.an('array'); });",
+                  "pm.test('cash on delivery is available', function () { var cash = body.data.paymentMethods.find(function (m) { return m.method === 'CASH_ON_DELIVERY'; }); pm.expect(cash.available).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/marketplace/config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "marketplace",
+                "config"
+              ]
+            },
+            "description": "Currency, fixed delivery fee, return window, VAT, reservation minutes and the payment methods that are actually available. CARD / APPLE_PAY report available=false until a provider is configured."
+          },
+          "response": []
+        },
+        {
+          "name": "Marketplace home",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('home sections present', function () { pm.expect(body.data.banners).to.be.an('array'); pm.expect(body.data.categories).to.be.an('array'); pm.expect(body.data.popularProducts).to.be.an('array'); pm.expect(body.data.verifiedVendors).to.be.an('array'); });",
+                  "pm.test('five fixed navigation sections', function () { pm.expect(body.data.sections.map(function (s) { return s.key; })).to.eql(['SPARE_PARTS', 'MAINTENANCE_PACKAGES', 'INSURANCE', 'OILS', 'ADDITIVES']); });",
+                  "if (body.data && body.data.categories.length) { setVar('categoryId', body.data.categories[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/marketplace/home",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "marketplace",
+                "home"
+              ]
+            },
+            "description": "Existing fields plus `sections`: five fixed keys, bilingual titles, icon, displayOrder, flow and route. Do not treat `categories` as the main nav."
+          },
+          "response": []
+        },
+        {
+          "name": "Fixed marketplace sections",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('five keys in display order', function () { pm.expect(body.data.map(function (s) { return s.key; })).to.eql(['SPARE_PARTS', 'MAINTENANCE_PACKAGES', 'INSURANCE', 'OILS', 'ADDITIVES']); pm.expect(body.data[2].flow).to.eql('INSURANCE_WORKFLOW'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/marketplace/sections",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "marketplace",
+                "sections"
+              ]
+            },
+            "description": "Same five keys as home.sections without banners/products. Insurance flow is INSURANCE_WORKFLOW, not a product list."
+          },
+          "response": []
+        }
+      ],
+      "description": "Home stays backward-compatible: banners, categories, popularProducts and verifiedVendors are unchanged. `sections` is the five fixed platform navigation keys (not a Category tree). GET /categories is the product-category tree, not those navigation keys."
+    },
+    {
+      "name": "Spare Parts",
+      "item": [
+        {
+          "name": "1. List Spare Parts quality choices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('Original and High Copy only', function () { pm.expect(body.data.map(function (q) { return q.key; })).to.eql(['ORIGINAL', 'HIGH_COPY']); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/marketplace/qualities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "marketplace",
+                "qualities"
+              ]
+            },
+            "description": "Returns ORIGINAL and HIGH_COPY for the first Spare Parts screen."
+          },
+          "response": []
+        },
+        {
+          "name": "2. List Original categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('SPARE_PARTS only', function () { pm.expect(body.data).to.be.an('array'); body.data.forEach(function (c) { pm.expect(c.sectionKey).to.eql('SPARE_PARTS'); }); });",
+                  "pm.test('empty SPJ interior trim excluded when seeded', function () { pm.expect(body.data.map(function (c) { return c.slug; })).to.not.include('spj-empty-interior'); });",
+                  "var preferred = body.data.find(function (c) { return c.slug === 'spj-braking-system'; }); var chosen = preferred || (body.data && body.data[0]); if (chosen) { setVar('originalCategoryId', chosen.id); setVar('categoryId', chosen.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/categories?section=SPARE_PARTS&quality=ORIGINAL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "categories"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "ORIGINAL"
+                }
+              ]
+            },
+            "description": "Top-level SPARE_PARTS categories with visible ORIGINAL products (self or descendants). Prefers seeded spj-braking-system."
+          },
+          "response": []
+        },
+        {
+          "name": "3. List High Copy categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('SPARE_PARTS only', function () { body.data.forEach(function (c) { pm.expect(c.sectionKey).to.eql('SPARE_PARTS'); }); });",
+                  "var preferred = body.data.find(function (c) { return c.slug === 'spj-electrical'; }); var chosen = preferred || (body.data && body.data[0]); if (chosen) { setVar('highCopyCategoryId', chosen.id); setVar('categoryId', chosen.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/categories?section=SPARE_PARTS&quality=HIGH_COPY",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "categories"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "HIGH_COPY"
+                }
+              ]
+            },
+            "description": "Same tree rules filtered to HIGH_COPY. Prefers seeded spj-electrical (HIGH_COPY-only leaf under Alternators)."
+          },
+          "response": []
+        },
+        {
+          "name": "4. List Original subcategories",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('originalCategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('children of selected parent', function () { body.data.forEach(function (c) { pm.expect(c.parentId).to.eql(pm.variables.get('originalCategoryId')); pm.expect(c.sectionKey).to.eql('SPARE_PARTS'); }); });",
+                  "var pads = body.data.find(function (c) { return c.slug === 'spj-brake-pads'; }); if (pads) { setVar('originalSubcategoryId', pads.id); } else if (body.data && body.data.length) { setVar('originalSubcategoryId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/categories?section=SPARE_PARTS&parentId={{originalCategoryId}}&quality=ORIGINAL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "categories"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "parentId",
+                  "value": "{{originalCategoryId}}"
+                },
+                {
+                  "key": "quality",
+                  "value": "ORIGINAL"
+                }
+              ]
+            },
+            "description": "Children of the selected Original parent that still have ORIGINAL products."
+          },
+          "response": []
+        },
+        {
+          "name": "5. List High Copy subcategories",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('highCopyCategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('children of selected parent', function () { body.data.forEach(function (c) { pm.expect(c.parentId).to.eql(pm.variables.get('highCopyCategoryId')); }); });",
+                  "pm.test('ORIGINAL-only batteries excluded when seeded', function () { pm.expect(body.data.map(function (c) { return c.slug; })).to.not.include('spj-batteries'); });",
+                  "var alt = body.data.find(function (c) { return c.slug === 'spj-alternators'; }); if (alt) { setVar('highCopySubcategoryId', alt.id); } else if (body.data && body.data.length) { setVar('highCopySubcategoryId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/categories?section=SPARE_PARTS&parentId={{highCopyCategoryId}}&quality=HIGH_COPY",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "categories"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "parentId",
+                  "value": "{{highCopyCategoryId}}"
+                },
+                {
+                  "key": "quality",
+                  "value": "HIGH_COPY"
+                }
+              ]
+            },
+            "description": "When seeded, electrical + HIGH_COPY returns only spj-alternators (batteries are ORIGINAL-only)."
+          },
+          "response": []
+        },
+        {
+          "name": "6. List Original products by category",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('originalCategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('ORIGINAL SPARE_PARTS only', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.eql('ORIGINAL'); pm.expect(p.category.sectionKey).to.eql('SPARE_PARTS'); }); });",
+                  "pm.test('no HIGH_COPY leakage', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.not.eql('HIGH_COPY'); }); });",
+                  "if (body.data && body.data.length) { setVar('originalProductId', body.data[0].id); setVar('productId', body.data[0].id); if (body.data[0].vendor) setVar('vendorId', body.data[0].vendor.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&quality=ORIGINAL&categoryId={{originalCategoryId}}&inStock=true&minPrice=0&maxPrice=100000&sort=priceAsc&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "ORIGINAL"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{originalCategoryId}}"
+                },
+                {
+                  "key": "inStock",
+                  "value": "true"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "0"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "100000"
+                },
+                {
+                  "key": "sort",
+                  "value": "priceAsc"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Parent categoryId includes descendants. Every card must be ORIGINAL + SPARE_PARTS."
+          },
+          "response": []
+        },
+        {
+          "name": "7. List High Copy products by category",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('highCopyCategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('HIGH_COPY SPARE_PARTS only', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.eql('HIGH_COPY'); pm.expect(p.category.sectionKey).to.eql('SPARE_PARTS'); }); });",
+                  "if (body.data && body.data.length) { setVar('highCopyProductId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&quality=HIGH_COPY&categoryId={{highCopyCategoryId}}&inStock=true&sort=priceAsc&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "HIGH_COPY"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{highCopyCategoryId}}"
+                },
+                {
+                  "key": "inStock",
+                  "value": "true"
+                },
+                {
+                  "key": "sort",
+                  "value": "priceAsc"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8. List Original products by subcategory",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('originalSubcategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('leaf category cards', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.eql('ORIGINAL'); pm.expect(p.category.id).to.eql(pm.variables.get('originalSubcategoryId')); }); });",
+                  "var skus = body.data.map(function (p) { return p.sku; }); if (skus.indexOf('SPJ-BRK-PAD-O01') >= 0) { pm.test('seeded ORIGINAL pad SKUs', function () { pm.expect(skus).to.include('SPJ-BRK-PAD-O01'); pm.expect(skus).to.include('SPJ-BRK-PAD-O02'); pm.expect(skus).to.not.include('SPJ-BRK-PAD-H01'); pm.expect(skus).to.not.include('SPJ-BRK-PAD-DRAFT'); pm.expect(skus).to.not.include('SPJ-OIL-CTL-O01'); }); }",
+                  "if (body.data && body.data.length) { setVar('productId', body.data[0].id); setVar('originalProductId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&quality=ORIGINAL&categoryId={{originalSubcategoryId}}&sort=relevance&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "ORIGINAL"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{originalSubcategoryId}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "relevance"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "When seeded brake pads: expects SPJ-BRK-PAD-O01/O02 and excludes HIGH_COPY / draft / oils."
+          },
+          "response": []
+        },
+        {
+          "name": "9. List High Copy products by subcategory",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('highCopySubcategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('HIGH_COPY leaf cards', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.eql('HIGH_COPY'); pm.expect(p.category.id).to.eql(pm.variables.get('highCopySubcategoryId')); }); });",
+                  "var skus = body.data.map(function (p) { return p.sku; }); if (skus.indexOf('SPJ-ELC-ALT-H01') >= 0) { pm.test('seeded HIGH_COPY alternator SKUs', function () { pm.expect(skus).to.include.members(['SPJ-ELC-ALT-H01', 'SPJ-ELC-ALT-H02', 'SPJ-ELC-ALT-H03']); pm.expect(skus).to.not.include('SPJ-ELC-BAT-O01'); }); }",
+                  "if (body.data && body.data.length) { setVar('highCopyProductId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&quality=HIGH_COPY&categoryId={{highCopySubcategoryId}}&sort=relevance&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "HIGH_COPY"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{highCopySubcategoryId}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "relevance"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "When seeded alternators: expects SPJ-ELC-ALT-H01/H02/H03."
+          },
+          "response": []
+        },
+        {
+          "name": "10. Product details",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('detail matches productId', function () { pm.expect(body.data.id).to.eql(pm.variables.get('productId')); pm.expect(body.data.quality).to.be.oneOf(['ORIGINAL','HIGH_COPY','OTHER']); pm.expect(body.data.category.sectionKey).to.eql('SPARE_PARTS'); });",
+                  "pm.test('sku and partNumber are separate fields', function () { pm.expect(body.data).to.have.property('sku'); pm.expect(body.data).to.have.property('partNumber'); });",
+                  "pm.test('specificationItems array present', function () { pm.expect(body.data.specificationItems).to.be.an('array'); });",
+                  "pm.test('warranty + delivery + returns shapes', function () { pm.expect(body.data.warranty).to.have.property('available'); pm.expect(body.data.delivery).to.have.property('fixedFee'); pm.expect(body.data.delivery.estimatedDaysMin).to.eql(null); pm.expect(body.data.returns).to.have.property('windowDays'); });",
+                  "pm.test('compatibility status always present', function () { pm.expect(body.data.compatibility.status).to.be.oneOf(['COMPATIBLE','INCOMPATIBLE','UNIVERSAL','NO_VEHICLE','UNKNOWN']); });",
+                  "if (body.data.sku === 'SPJ-BRK-PAD-O01') { pm.test('seeded ORIGINAL hero detail', function () { pm.expect(body.data.partNumber).to.eql('P85120N'); pm.expect(body.data.warrantyMonths).to.eql(24); pm.expect(body.data.specificationItems.map(function (s) { return s.key; })).to.include('material'); pm.expect(body.data.images.length).to.be.at.least(2); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Confirms quality + category.sectionKey + structured specificationItems / warranty / compatibility status. Prefer seeded SPJ hero when productId came from Spare Parts journey."
+          },
+          "response": []
+        },
+        {
+          "name": "10b. Product details with selected vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('compatibility includes selectedVehicle', function () { pm.expect(body.data.compatibility.selectedVehicle).to.be.an('object'); pm.expect(body.data.compatibility.selectedVehicle.id).to.eql(pm.variables.get('vehicleId')); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{productId}}?vehicleId={{vehicleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{productId}}"
+              ],
+              "query": [
+                {
+                  "key": "vehicleId",
+                  "value": "{{vehicleId}}"
+                }
+              ]
+            },
+            "description": "Authenticated detail uses explicit vehicleId, or falls back to the customer's default vehicle when omitted."
+          },
+          "response": []
+        },
+        {
+          "name": "Cart 1. Add ORIGINAL Spare Part to Cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "var pid = pm.variables.get('originalProductId') || pm.variables.get('productId'); if (!pid) { pm.execution.skipRequest(); } else { setVar('productId', pid); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 201\", function () { pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('cart contains the ORIGINAL product', function () { var pid = pm.variables.get('originalProductId') || pm.variables.get('productId'); var hit = null; body.data.groups.forEach(function (g) { g.items.forEach(function (it) { if (it.productId === pid) hit = it; }); }); pm.expect(hit).to.be.an('object'); pm.expect(hit.quantity).to.eql(1); pm.expect(hit.unitPrice).to.match(/^\\d+\\.\\d{2}$/); setVar('cartItemId', hit.itemId); setVar('itemId', hit.itemId); setVar('sparePartCartUnitPrice', hit.unitPrice); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{originalProductId}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items"
+              ]
+            },
+            "description": "Figma product-card Add to Cart. Reuses shared POST /api/customer/cart/items — body is only { productId, quantity }. Prefers originalProductId from step 6/8. Auth required. Stores cartItemId (= itemId)."
+          },
+          "response": []
+        },
+        {
+          "name": "Cart 2. Get My Cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('cart has items', function () { pm.expect(body.data.itemCount).to.be.at.least(1); pm.expect(body.data.groups).to.be.an('array').that.is.not.empty; });",
+                  "if (pm.variables.get('cartItemId')) { pm.test('captured cart line still present', function () { var found = false; body.data.groups.forEach(function (g) { g.items.forEach(function (it) { if (it.itemId === pm.variables.get('cartItemId')) found = true; }); }); pm.expect(found).to.eql(true); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart"
+              ]
+            },
+            "description": "Same shared GET /api/customer/cart used by Shared Shopping. Verify spare-part line quantity and price."
+          },
+          "response": []
+        },
+        {
+          "name": "Cart 4. Update Cart Item Quantity",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('cartItemId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 409\", function () { pm.expect(pm.response.code).to.be.oneOf([200, 409]); });",
+                  "if (pm.response.code === 200) { pm.test('quantity is 2', function () { var hit = null; body.data.groups.forEach(function (g) { g.items.forEach(function (it) { if (it.itemId === pm.variables.get('cartItemId')) hit = it; }); }); pm.expect(hit.quantity).to.eql(2); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items/{{cartItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items",
+                "{{cartItemId}}"
+              ]
+            },
+            "description": "Shared PATCH /api/customer/cart/items/:itemId. Uses cartItemId from Cart 1."
+          },
+          "response": []
+        },
+        {
+          "name": "Cart 5. Remove Cart Item",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('cartItemId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('ORIGINAL line removed', function () { var found = false; body.data.groups.forEach(function (g) { g.items.forEach(function (it) { if (it.itemId === pm.variables.get('cartItemId')) found = true; }); }); pm.expect(found).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items/{{cartItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items",
+                "{{cartItemId}}"
+              ]
+            },
+            "description": "Shared DELETE /api/customer/cart/items/:itemId."
+          },
+          "response": []
+        },
+        {
+          "name": "11. Products compatible with my vehicle (Original)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('vehicleId')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('originalCategoryId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('all fit + ORIGINAL', function () { body.data.forEach(function (p) { pm.expect(p.quality).to.eql('ORIGINAL'); pm.expect(p.compatibility.fits).to.eql(true); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&quality=ORIGINAL&categoryId={{originalCategoryId}}&vehicleId={{vehicleId}}&compatibleOnly=true&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "quality",
+                  "value": "ORIGINAL"
+                },
+                {
+                  "key": "categoryId",
+                  "value": "{{originalCategoryId}}"
+                },
+                {
+                  "key": "vehicleId",
+                  "value": "{{vehicleId}}"
+                },
+                {
+                  "key": "compatibleOnly",
+                  "value": "true"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List products (search, filters, sort)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "var q = pm.variables.get('catalogueQuery'); if (q) { pm.request.url.query.upsert({ key: 'q', value: q }); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('paged list', function () { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta.page).to.eql(1); });",
+                  "if (body.data && body.data.length) { setVar('productId', body.data[0].id); setVar('vendorId', body.data[0].vendor.id); pm.test('card has price and vendor', function () { pm.expect(body.data[0].price).to.match(/^\\d+\\.\\d{2}$/); pm.expect(body.data[0].vendor.id).to.be.a('string'); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&sort=relevance&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "sort",
+                  "value": "relevance"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "General catalogue browse. Query: q, categoryId, quality, vendorId, type, vehicleId + compatibleOnly, minPrice/maxPrice, inStock, sort, page, limit."
+          },
+          "response": []
+        },
+        {
+          "name": "Search products by price range, cheapest first",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('sorted ascending by price', function () { var prices = body.data.map(function (p) { return Number(p.price); }); var sorted = prices.slice().sort(function (a, b) { return a - b; }); pm.expect(prices).to.eql(sorted); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?section=SPARE_PARTS&minPrice=0&maxPrice=100000&sort=priceAsc&inStock=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "section",
+                  "value": "SPARE_PARTS"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "0"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "100000"
+                },
+                {
+                  "key": "sort",
+                  "value": "priceAsc"
+                },
+                {
+                  "key": "inStock",
+                  "value": "true"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Product compatibility with my vehicles",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('verdict per vehicle', function () { pm.expect(body.data).to.be.an('array'); body.data.forEach(function (v) { pm.expect(v.fits).to.be.a('boolean'); pm.expect(v.reason).to.be.a('string'); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{productId}}/compatibility",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{productId}}",
+                "compatibility"
+              ]
+            },
+            "description": "One verdict per owned vehicle."
+          },
+          "response": []
+        },
+        {
+          "name": "Product reviews (public)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('reviews array with meta', function () { pm.expect(body.data).to.be.an('array'); pm.expect(body.meta).to.have.property('total'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{productId}}/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{productId}}",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List sellers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "if (body.data && body.data.length) { setVar('listedVendorId', body.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vendors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vendors"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Seller profile",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vendorId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('no private contact data', function () { ['phone', 'email', 'address', 'commercialLicenseNumber'].forEach(function (k) { pm.expect(body.data).to.not.have.property(k); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vendors/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vendors",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Public seller profile. Phone, e-mail, street address and licence number are never exposed."
+          },
+          "response": []
+        },
+        {
+          "name": "Seller products",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vendorId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('all products belong to the seller', function () { body.data.forEach(function (p) { pm.expect(p.vendor.id).to.eql(pm.variables.get('vendorId')); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vendors/{{vendorId}}/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vendors",
+                "{{vendorId}}",
+                "products"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Seller reviews",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('vendorId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/vendors/{{vendorId}}/reviews",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "vendors",
+                "{{vendorId}}",
+                "reviews"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Add product to favorites",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('is favorite', function () { pm.expect(body.data.isFavorite).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/favorites/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "favorites",
+                "products",
+                "{{productId}}"
+              ]
+            },
+            "description": "Product favorites only (MARKET-19). Idempotent."
+          },
+          "response": []
+        },
+        {
+          "name": "List my favorites",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "if (pm.variables.get('productId')) { pm.test('contains the favorited product', function () { pm.expect(body.data.map(function (p) { return p.id; })).to.include(pm.variables.get('productId')); }); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/favorites",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "favorites"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove product from favorites",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }",
+                  "if (!pm.variables.get('productId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200\", function () { pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "pm.test('response is JSON with success flag', function () { pm.expect(body).to.have.property('success'); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('no longer favorite', function () { pm.expect(body.data.isFavorite).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/favorites/products/{{productId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "favorites",
+                "products",
+                "{{productId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Figma journey against zonecar_test after `npm run seed:spare-parts-journey`: Spare Parts → ORIGINAL|HIGH_COPY → categories → subcategories → products → details → Add to Cart. Uses the shared Marketplace Cart APIs (no spare-parts-specific cart). Prefer SPJ seeded slugs (spj-braking-system / spj-electrical). Requires customer Bearer `accessToken` (run Auth folder first). Point baseUrl at the isolated test API only — never production."
+    },
+    {
+      "name": "Maintenance Packages — Customer Journey",
+      "item": [
+        {
+          "name": "1. List Maintenance Packages",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('only MAINTENANCE_PACKAGE', function () { body.data.forEach(function (p) { pm.expect(p.type).to.eql('MAINTENANCE_PACKAGE'); }); });",
+                  "if (body.data && body.data.length) { var preferred = body.data.find(function (p) { return p.sku === 'MPJ-PKG-5K-BASIC'; }) || body.data[0]; setVar('maintenancePackageId', preferred.id); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?type=MAINTENANCE_PACKAGE&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "MAINTENANCE_PACKAGE"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "2. Search Maintenance Packages",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('search stays packages', function () { body.data.forEach(function (p) { pm.expect(p.type).to.eql('MAINTENANCE_PACKAGE'); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?type=MAINTENANCE_PACKAGE&q=Premium&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "MAINTENANCE_PACKAGE"
+                },
+                {
+                  "key": "q",
+                  "value": "Premium"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "3. Filter and sort packages",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('sorted ascending when multiple', function () { if (body.data.length > 1) { pm.expect(Number(body.data[0].price)).to.be.at.most(Number(body.data[body.data.length-1].price)); } });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?type=MAINTENANCE_PACKAGE&sort=priceAsc&inStock=true&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "MAINTENANCE_PACKAGE"
+                },
+                {
+                  "key": "sort",
+                  "value": "priceAsc"
+                },
+                {
+                  "key": "inStock",
+                  "value": "true"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "4. List packages compatible with default vehicle",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('customerVehicleId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('compatible packages only', function () { body.data.forEach(function (p) { if (p.compatibility) { pm.expect(p.compatibility.fits).to.eql(true); } }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products?type=MAINTENANCE_PACKAGE&vehicleId={{customerVehicleId}}&compatibleOnly=true&limit=50",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "MAINTENANCE_PACKAGE"
+                },
+                {
+                  "key": "vehicleId",
+                  "value": "{{customerVehicleId}}"
+                },
+                {
+                  "key": "compatibleOnly",
+                  "value": "true"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "5. Get package details",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('maintenancePackageId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('package bundle payload', function () { pm.expect(body.data.type).to.eql('MAINTENANCE_PACKAGE'); pm.expect(body.data.package).to.be.an('object'); pm.expect(body.data.package.pricingMode).to.eql('BUNDLE'); pm.expect(body.data.package.items).to.be.an('array').that.is.not.empty; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{maintenancePackageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{maintenancePackageId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "7. Get package reviews",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('maintenancePackageId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('reviews array', function () { pm.expect(body.data).to.be.an('array'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/products/{{maintenancePackageId}}/reviews?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "products",
+                "{{maintenancePackageId}}",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "8. Add package to favorites",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('maintenancePackageId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('favorited', function () { pm.expect(body.data.isFavorite).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/favorites/products/{{maintenancePackageId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "favorites",
+                "products",
+                "{{maintenancePackageId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "9. Add package to cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('maintenancePackageId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('package line present', function () { var items = []; body.data.groups.forEach(function (g) { items = items.concat(g.items); }); var line = items.find(function (i) { return i.productId === pm.variables.get('maintenancePackageId'); }); pm.expect(line).to.be.an('object'); pm.expect(line.productType).to.eql('MAINTENANCE_PACKAGE'); setVar('packageCartItemId', line.itemId); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"productId\": \"{{maintenancePackageId}}\",\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "10. Get cart and verify package",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('cart shows package type', function () { var items = []; body.data.groups.forEach(function (g) { items = items.concat(g.items); }); var line = items.find(function (i) { return i.productId === pm.variables.get('maintenancePackageId'); }); pm.expect(line.productType).to.eql('MAINTENANCE_PACKAGE'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "11. Update package quantity",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('packageCartItemId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('quantity updated', function () { var items = []; body.data.groups.forEach(function (g) { items = items.concat(g.items); }); var line = items.find(function (i) { return i.itemId === pm.variables.get('packageCartItemId'); }); pm.expect(line.quantity).to.eql(2); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items/{{packageCartItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items",
+                "{{packageCartItemId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "12. Remove package from cart",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('packageCartItemId')) { pm.execution.skipRequest(); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test(\"status is 200 or 201\", function () { pm.expect([200, 201]).to.include(pm.response.code); });",
+                  "pm.test('success is true', function () { pm.expect(body.success).to.eql(true); });",
+                  "pm.test('package removed', function () { var items = []; body.data.groups.forEach(function (g) { items = items.concat(g.items); }); pm.expect(items.some(function (i) { return i.itemId === pm.variables.get('packageCartItemId'); })).to.eql(false); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/cart/items/{{packageCartItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "cart",
+                "items",
+                "{{packageCartItemId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "13. Checkout Quote with package",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "function setVar(k, v) { pm.environment.set(k, v); pm.collectionVariables.set(k, v); }",
+                  "if (!pm.variables.get('accessToken') || !pm.variables.get('maintenancePackageId') || !pm.variables.get('addressId') || !pm.variables.get('vendorId')) { pm.execution.skipRequest(); }",
+                  "// Re-add package so quote runs after the remove step in this Figma-ordered folder.",
+                  "const base = pm.variables.get('baseUrl');",
+                  "const token = pm.variables.get('accessToken');",
+                  "const productId = pm.variables.get('maintenancePackageId');",
+                  "pm.sendRequest({ url: base + '/api/customer/cart/items', method: 'POST', header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: { mode: 'raw', raw: JSON.stringify({ productId: productId, quantity: 1 }) } }, function () {});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let body = {}; try { body = pm.response.json(); } catch (e) {}",
+                  "pm.test('status is 200', function () { pm.expect(pm.response.code).to.eql(200); });",
+                  "pm.test('quote includes package productType when present', function () { pm.expect(body.data.groups).to.be.an('array'); var items = []; body.data.groups.forEach(function (g) { items = items.concat(g.items); }); var line = items.find(function (i) { return i.productId === pm.variables.get('maintenancePackageId'); }); if (line) { pm.expect(line.productType).to.eql('MAINTENANCE_PACKAGE'); } });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addressId\": \"{{addressId}}\",\n  \"groups\": [\n    { \"vendorId\": \"{{vendorId}}\", \"fulfilment\": \"DELIVERY\" }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/customer/checkout/quote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "customer",
+                "checkout",
+                "quote"
+              ]
+            },
+            "description": "Uses shared checkout quote. Re-adds the package in prerequest so the quote succeeds after step 12 remove."
+          },
+          "response": []
+        }
+      ],
+      "description": "Figma-ordered Maintenance Packages journey. Uses GET /products?type=MAINTENANCE_PACKAGE, shared cart/favorites/checkout. Seed: npm run seed:maintenance-packages-journey (MPJ-* SKUs on zonecar_test). Compatibility is package-level only."
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "refreshToken",
+      "value": ""
+    },
+    {
+      "key": "accountId",
+      "value": ""
+    },
+    {
+      "key": "makeId",
+      "value": ""
+    },
+    {
+      "key": "modelId",
+      "value": ""
+    },
+    {
+      "key": "transmissionTypeId",
+      "value": ""
+    },
+    {
+      "key": "fuelTypeId",
+      "value": ""
+    },
+    {
+      "key": "registrationPhone",
+      "value": ""
+    },
+    {
+      "key": "regName",
+      "value": ""
+    },
+    {
+      "key": "regEmail",
+      "value": ""
+    },
+    {
+      "key": "vehicleId",
+      "value": ""
+    },
+    {
+      "key": "secondVehicleId",
+      "value": ""
+    },
+    {
+      "key": "companyId",
+      "value": ""
+    },
+    {
+      "key": "originalCategoryId",
+      "value": ""
+    },
+    {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "highCopyCategoryId",
+      "value": ""
+    },
+    {
+      "key": "highCopySubcategoryId",
+      "value": ""
+    },
+    {
+      "key": "originalProductId",
+      "value": ""
+    },
+    {
+      "key": "productId",
+      "value": ""
+    },
+    {
+      "key": "vendorId",
+      "value": ""
+    },
+    {
+      "key": "phone",
+      "value": ""
+    },
+    {
+      "key": "highCopyProductId",
+      "value": ""
+    }
+  ]
+}

@@ -249,3 +249,15 @@ test('Change Impact Analyzer & AI V2 bridge enforce permissions and approval on 
   assert.equal(destructiveTurn.definition, null);
   assert.ok(destructiveTurn.impact?.destructive);
 });
+
+test('Redesign applies a destructive batch directly and returns the inverse so nothing is lost', () => {
+  const base = v1ToV2(sampleV1Shop, { revision: 1 });
+  const turn = resolveStudioV2Turn(
+    { reply: 'Rebuilt', commands: [{ type: 'removeComponent', screenId: 'home', componentId: 'featured-products.card' }] },
+    { mode: 'redesign', prompt: 'Redesign', current: base, expectedRevision: 1, screenId: 'home' }
+  );
+  assert.equal(turn.requiresApproval, false);
+  assert.ok(turn.definition);
+  assert.ok(turn.inverseBatch.length > 0);
+  assert.ok(turn.changes.length > 0);
+});

@@ -289,7 +289,7 @@ describe('app design: every collection gets its own look', () => {
 
 describe('app design: structure comes from the collection folders', () => {
   it('builds a page and a tab per feature area, with sign-in and system folders left out', () => {
-    const c = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../ZoneCar Customer API.postman_collection.json'), 'utf8'));
+    const c = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/ZoneCar Customer API.postman_collection.json'), 'utf8'));
     const d = design(c);
     const titles = d.pages!.map((p) => p.title);
     assert.ok(titles.includes('Towing') && titles.includes('Spare Parts'));
@@ -299,7 +299,7 @@ describe('app design: structure comes from the collection folders', () => {
     for (const p of d.pages!) assert.ok(p.sections.length > 0, `${p.title} is not empty`);
   });
   it('arranges Home differently per archetype', () => {
-    const c = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../ZoneCar Customer API.postman_collection.json'), 'utf8'));
+    const c = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, 'fixtures/ZoneCar Customer API.postman_collection.json'), 'utf8'));
     const d = design(c);
     const first = d.screens.home.sections!.filter((s) => !['greeting', 'search', 'status'].includes(s.type))[0];
     if (d.blueprint!.archetype === 'hub') assert.equal(first.type, 'shortcuts');

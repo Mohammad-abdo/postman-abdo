@@ -10,7 +10,7 @@ import { analyzeChangeImpact, ChangeImpact } from './impact';
 import { readAppDefinition } from './migrate-v1';
 
 export const studioV2TurnSchema = z.object({
-  mode: z.enum(['design', 'edit', 'text', 'review']),
+  mode: z.enum(['design', 'edit', 'redesign', 'text', 'review']),
   prompt: z.string().trim().min(1).max(8000),
   current: z.unknown().nullable(),
   expectedRevision: z.number().int().min(0).optional(),
@@ -95,7 +95,8 @@ export function resolveStudioV2Turn(
     targetComponentId: input.mode === 'edit' ? input.componentId : undefined,
   });
 
-  if (impact.destructive || impact.outOfScope) {
+  // Redesign is an explicit request to rebuild the screen: apply it directly. The change list is returned and the inverse batch restores the old design.
+  if (input.mode !== 'redesign' && (impact.destructive || impact.outOfScope)) {
     return {
       reply: answer.reply,
       definition: null,

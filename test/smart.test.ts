@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 // the presentation engine is plain JS shared with the renderer
 // @ts-ignore
-import { choose, columns, configFor, kindOf } from '../../client/src/modules/testapp/native/smart.js';
+import { choose, columns, configFor, kindOf } from '../../postman/src/modules/testapp/native/smart.js';
 
 const day = (n: number) => `2026-03-${String(n).padStart(2, '0')}T10:00:00Z`;
 

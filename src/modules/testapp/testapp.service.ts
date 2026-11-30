@@ -199,7 +199,9 @@ export const testAppService = {
         throw Conflict(`Stale V2 revision: incoming ${incomingRev}, current is ${existing.revision ?? 0}.`);
       }
     }
-    if (customization?.v === 2 && existing?.v !== 2) settings.previousV1 = settings.design ?? null;
+    const existingIsDefinition = !!existing && 'screens' in existing;
+    // Keep the pre-V2 design so it can be restored: first move to card-components v2, or first move to a full V2 definition.
+    if (customization?.v === 2 && !existingIsDefinition && (existing?.v !== 2 || ('screens' in customization && settings.previousV1 === undefined))) settings.previousV1 = settings.design ?? null;
     if (customization) settings.design = customization;
     else delete settings.design;
     const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
@@ -239,7 +241,7 @@ export const testAppService = {
       if (applied.code === 'REVISION_CONFLICT') throw Conflict(applied.error);
       throw BadRequest(applied.error);
     }
-    if ((settings.design as { v?: number } | undefined)?.v !== 2 && settings.previousV1 === undefined) {
+    if (!(settings.design && typeof settings.design === 'object' && 'screens' in settings.design) && settings.previousV1 === undefined) {
       settings.previousV1 = settings.design ?? null;
     }
     const result = { definition: applied.definition, inverseBatch: applied.inverseBatch, changes: applied.changes };
