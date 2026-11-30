@@ -219,6 +219,12 @@ test('Persistence, Revision Concurrency, Idempotency, Sharing Isolation, and Moc
     await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: otherUser }), /needs approval/i);
     const done = await testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token });
     assert.equal(done.definition.revision, rev1 + 1);
+    // 9. an empty or cut-off model answer is reported in words, never as a raw schema dump
+    const turnInput = { mode: 'redesign' as const, prompt: 'Redesign this screen', current: appRow.settings.design, expectedRevision: appRow.settings.design.revision, screenId: 'home' };
+    setAiProvider(async () => ({ text: '{"reply": "start', toolInput: undefined, truncated: true, inputTokens: 1, outputTokens: 1 }));
+    await assert.rejects(() => aiService.studioV2Turn('user-1', 'app-1', turnInput), (e: any) => /cut off/i.test(e.message) && !/invalid_type/.test(e.message));
+    setAiProvider(async () => ({ text: 'sorry', toolInput: undefined, inputTokens: 1, outputTokens: 1 }));
+    await assert.rejects(() => aiService.studioV2Turn('user-1', 'app-1', turnInput), (e: any) => /usable structured answer/i.test(e.message) && !/invalid_type/.test(e.message));
     // the approval cannot be replayed on the newer revision
     await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token }), /Revision mismatch|needs approval|not found/i);
   } finally {

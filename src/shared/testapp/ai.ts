@@ -123,6 +123,8 @@ export interface AiCompletion {
   text: string;
   /** Input of the forced tool call, when a tool was given. */
   toolInput?: unknown;
+  /** The model stopped because it ran out of output tokens, so the structured answer is incomplete. */
+  truncated?: boolean;
   inputTokens: number;
   outputTokens: number;
 }
@@ -152,11 +154,12 @@ export function anthropicProvider(cfg: { apiKey: string; model: string; baseUrl?
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`AI provider returned ${res.status}`);
-    const data = (await res.json()) as { content?: { type: string; text?: string; input?: unknown }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+    const data = (await res.json()) as { content?: { type: string; text?: string; input?: unknown }[]; stop_reason?: string; usage?: { input_tokens?: number; output_tokens?: number } };
     const content = data.content || [];
     return {
       text: content.filter((c) => c.type === 'text').map((c) => c.text || '').join(''),
       toolInput: content.find((c) => c.type === 'tool_use')?.input,
+      ...(data.stop_reason === 'max_tokens' ? { truncated: true } : {}),
       inputTokens: data.usage?.input_tokens ?? 0,
       outputTokens: data.usage?.output_tokens ?? 0,
     };
@@ -195,7 +198,7 @@ export function openaiProvider(cfg: { apiKey: string; model: string; baseUrl?: s
       signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`AI provider returned ${res.status}`);
-    const data = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: { function?: { arguments?: string } }[] } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+    const data = (await res.json()) as { choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { function?: { arguments?: string } }[] } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     const msg = data.choices?.[0]?.message;
     let toolInput: unknown;
     const args = msg?.tool_calls?.[0]?.function?.arguments;
@@ -206,7 +209,7 @@ export function openaiProvider(cfg: { apiKey: string; model: string; baseUrl?: s
         /* left undefined: the caller reports an unreadable answer */
       }
     }
-    return { text: msg?.content || '', toolInput, inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 };
+    return { text: msg?.content || '', toolInput, ...(data.choices?.[0]?.finish_reason === 'length' ? { truncated: true } : {}), inputTokens: data.usage?.prompt_tokens ?? 0, outputTokens: data.usage?.completion_tokens ?? 0 };
   };
 }
 
@@ -237,7 +240,7 @@ ${JSON.stringify(tool.schema)}` : user;
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: 'user', parts: [...(images || []).map((i) => ({ inlineData: { mimeType: i.mediaType, data: i.data } })), { text }] }],
-        generationConfig: { maxOutputTokens: maxTokens, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) },
+        generationConfig: { maxOutputTokens: tool ? Math.max(maxTokens, 16000) : maxTokens, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) },
       }),
       signal,
     });
@@ -253,7 +256,7 @@ ${JSON.stringify(tool.schema)}` : user;
       }
       if (!res.ok) throw new GeminiRequestError(res.status, cfg.model, detail);
     }
-    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
+    const data = (await res.json()) as { candidates?: { finishReason?: string; content?: { parts?: { text?: string }[] } }[]; usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number } };
     const out = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
     let toolInput: unknown;
     if (tool) {
@@ -263,6 +266,6 @@ ${JSON.stringify(tool.schema)}` : user;
         /* unreadable */
       }
     }
-    return { text: out, toolInput, inputTokens: data.usageMetadata?.promptTokenCount ?? 0, outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0 };
+    return { text: out, toolInput, ...(data.candidates?.[0]?.finishReason === 'MAX_TOKENS' ? { truncated: true } : {}), inputTokens: data.usageMetadata?.promptTokenCount ?? 0, outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0 };
   };
 }

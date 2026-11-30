@@ -86,6 +86,20 @@ async function complete(workspaceId: string | null, userId: string, prompt: { sy
   return out;
 }
 
+/** A short, readable description of a failure. Zod errors are summarised instead of dumped as JSON. */
+function describeFailure(error: unknown): string {
+  if (error instanceof z.ZodError) return error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'answer'}: ${i.message}`).join('; ');
+  return error instanceof Error ? error.message : 'Invalid answer';
+}
+
+/** The model must answer through the tool. An empty or cut-off answer is reported as such, not as a schema error. */
+function assertAnswered(out: { toolInput?: unknown; truncated?: boolean }) {
+  if (out.toolInput !== undefined && out.toolInput !== null) return;
+  throw new HttpError(422, out.truncated
+    ? "The AI answer was cut off before it finished, because the change was too large for the model's output limit. Ask for one screen or one section at a time, or use a model with a larger output limit."
+    : 'The AI did not return a usable structured answer. Try again, or choose a model that supports structured output.');
+}
+
 const currentOf = (raw: unknown): Customization | null => {
   if (raw == null) return null;
   // A saved Studio V2 definition (`screens`) is not a V1 customization: the legacy AI starts from the generated design instead of failing.
@@ -188,11 +202,15 @@ export const aiService = {
     for (let attempt = 0; ; attempt++) {
       const out = await complete(app.workspaceId, userId, prompt, 6500, options);
       try {
+        assertAnswered(out);
         return resolveStudioTurn(out.toolInput, input, bundle);
       } catch (error) {
-        const reason = (error instanceof Error ? error.message : 'Invalid edit').slice(0, 600);
-        if (attempt) throw new HttpError(422, 'The design edit could not be applied. ' + reason);
-        prompt.user += '\nCorrect the previous tool response: ' + reason;
+        const reason = describeFailure(error).slice(0, 600);
+        if (attempt) throw error instanceof HttpError ? error : new HttpError(422, 'The design edit could not be applied. ' + reason);
+        // One retry: say what was wrong, and ask for a shorter answer when nothing usable came back.
+        prompt.user += error instanceof HttpError
+          ? '\nYour previous reply was not usable (' + reason + '). Reply again through the tool with a SHORTER patch: only the sections you must change.'
+          : '\nCorrect the previous tool response: ' + reason;
       }
     }
   },
@@ -343,7 +361,8 @@ export const aiService = {
         current: current.definition,
       }),
     };
-    const out = await complete(app.workspaceId, userId, prompt, 4000, { tool: studioV2Tool, feature: `v2-${input.mode}` });
+    const out = await complete(app.workspaceId, userId, prompt, input.mode === 'redesign' ? 8000 : 4000, { tool: studioV2Tool, feature: `v2-${input.mode}` });
+    assertAnswered(out);
     try {
       const resolved = resolveStudioV2Turn(out.toolInput, input);
       const approval = resolved.requiresApproval && resolved.pendingCommands
@@ -351,7 +370,7 @@ export const aiService = {
         : undefined;
       return { ...resolved, ...(approval ? { approval } : {}), tokens: out.inputTokens + out.outputTokens };
     } catch (err) {
-      throw new HttpError(422, err instanceof Error ? err.message : 'Invalid V2 AI command output');
+      throw new HttpError(422, describeFailure(err));
     }
   },
 };

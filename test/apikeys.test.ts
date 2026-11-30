@@ -144,3 +144,16 @@ describe('key rotation', () => {
     assert.throws(() => unsealWithMeta(seal('secret-value', 'other'), ['new-key', 'old-key']));
   });
 });
+
+
+it('Gemini structured output gets a large output budget and a cut-off answer is flagged as truncated', async () => {
+  let sent: any;
+  const call = geminiProvider({ apiKey: 'fixture-key', model: 'gemini-3.5-flash-lite' }, async (_url, init) => {
+    sent = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"reply": "half' }] } }] }), { status: 200 });
+  });
+  const out = await call({ system: 's', user: 'u', maxTokens: 6500, tool: { name: 't', description: 'd', schema: { type: 'object' } } as any });
+  assert.ok(sent.generationConfig.maxOutputTokens >= 16000);
+  assert.equal(out.toolInput, undefined);
+  assert.equal(out.truncated, true);
+});
