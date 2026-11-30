@@ -6,7 +6,8 @@ import { shareService } from '../src/modules/testapp/share.service';
 import { aiService, setAiProvider } from '../src/modules/testapp/ai.service';
 import { generateApp } from '../src/shared/testapp/generate';
 import { sha256 } from '../src/shared/testapp/util';
-import { v1ToV2 } from '../src/shared/testapp/v2';
+import { mintApprovalToken, v1ToV2 } from '../src/shared/testapp/v2';
+import { env } from '../src/config/env';
 import type { Customization } from '../src/shared/testapp/design/customize';
 
 const storeCollection = {
@@ -181,6 +182,45 @@ test('Persistence, Revision Concurrency, Idempotency, Sharing Isolation, and Moc
     assert.equal(aiOut.definition?.revision, 2);
     assert.equal(aiOut.requiresApproval, false);
     assert.ok(!seenPrompt.includes('SECRET_TOKEN_123'));
+
+    // 6. PUT cannot rewind or replay a revision even when `expected` matches the stored design
+    const stored = structuredClone(appRow.settings.design);
+    await assert.rejects(() => testAppService.saveDesign('user-1', 'app-1', structuredClone(stored), stored), /Stale V2 revision/i);
+    const advanced = { ...structuredClone(stored), revision: stored.revision + 1 };
+    const saved = await testAppService.saveDesign('user-1', 'app-1', advanced, stored);
+    assert.equal((saved.customization as any).revision, stored.revision + 1);
+    assert.ok(appRow.settings.previousV1 !== undefined, 'last valid V1 is preserved');
+
+    // 7. two writers holding the same expectedRevision: exactly one wins
+    const rev0 = appRow.settings.design.revision;
+    const titleCmd = (text: string) => [{ type: 'updateComponent' as const, screenId: 'home', componentId: 'featured-products.title', patch: { props: { text } } }];
+    const race = await Promise.allSettled([
+      testAppService.applyV2Commands('user-1', 'app-1', { commands: titleCmd('Writer A'), expectedRevision: rev0 }),
+      testAppService.applyV2Commands('user-1', 'app-1', { commands: titleCmd('Writer B'), expectedRevision: rev0 }),
+    ]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal(appRow.settings.design.revision, rev0 + 1);
+
+    // 8. approval is bound to the exact batch, revision and person
+    const rev1 = appRow.settings.design.revision;
+    const destructive = [{ type: 'removeComponent' as const, screenId: 'home', componentId: 'featured-products.card' }];
+    await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1 }), /needs approval/i);
+    setAiProvider(async () => ({ text: '', toolInput: { reply: 'Removing the card', commands: destructive }, inputTokens: 1, outputTokens: 1 }));
+    const proposal = await aiService.studioV2Turn('user-1', 'app-1', { mode: 'edit', prompt: 'Remove the card', current: appRow.settings.design, expectedRevision: rev1, screenId: 'home' });
+    assert.equal(proposal.requiresApproval, true);
+    assert.equal(proposal.definition, null);
+    assert.ok(proposal.approval?.token);
+    const token = proposal.approval!.token;
+    const other = [{ type: 'removeComponent' as const, screenId: 'home', componentId: 'featured-products.image' }];
+    await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: other, expectedRevision: rev1, approvalToken: token }), /needs approval/i);
+    const staleToken = mintApprovalToken({ userId: 'user-1', appId: 'app-1', expectedRevision: rev1 - 1, commands: destructive }, env.jwtSecret);
+    await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: staleToken }), /needs approval/i);
+    const otherUser = mintApprovalToken({ userId: 'user-2', appId: 'app-1', expectedRevision: rev1, commands: destructive }, env.jwtSecret);
+    await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: otherUser }), /needs approval/i);
+    const done = await testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token });
+    assert.equal(done.definition.revision, rev1 + 1);
+    // the approval cannot be replayed on the newer revision
+    await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token }), /Revision mismatch|needs approval|not found/i);
   } finally {
     setAiProvider(null);
     (prisma.testApp as any).findUnique = origTestAppFindUnique;

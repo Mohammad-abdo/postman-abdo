@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
-import { AppDefinitionV2, applyCommandBatch, buildApiCatalog, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
+import { AppDefinitionV2, analyzeChangeImpact, applyCommandBatch, buildApiCatalog, verifyApprovalToken, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
+import { env } from '../../config/env';
 import { json, prisma } from '../../core/database/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../core/errors/http-error';
 import { diffContracts } from '../../shared/testapp/contract';
@@ -193,8 +194,9 @@ export const testAppService = {
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
     if (expected !== undefined && !isDeepStrictEqual(expected, settings.design ?? null)) throw Conflict('The saved design changed. Reload before saving.');
     const existing = settings.design as { v?: number; revision?: number } | undefined;
-    if (customization?.v === 2 && existing?.v === 2 && expected === undefined && isAppDefinitionV2(customization)) {
-      const incomingRev = (customization as { revision?: number }).revision ?? 0;
+    // A full V2 definition must always move the revision forward, with or without `expected`, so PUT cannot rewind or replay a design.
+    if (isAppDefinitionV2(customization) && isAppDefinitionV2(existing)) {
+      const incomingRev = customization.revision ?? 0;
       if (incomingRev <= (existing.revision ?? 0)) {
         throw Conflict(`Stale V2 revision: incoming ${incomingRev}, current is ${existing.revision ?? 0}.`);
       }
@@ -236,7 +238,7 @@ export const testAppService = {
   async applyV2Commands(
     userId: string,
     id: string,
-    input: { commands: Parameters<typeof applyCommandBatch>[1]; expectedRevision?: number; requestId?: string }
+    input: { commands: Parameters<typeof applyCommandBatch>[1]; expectedRevision?: number; requestId?: string; approvalToken?: string }
   ) {
     const app = await access(userId, id, true);
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
@@ -254,6 +256,12 @@ export const testAppService = {
     if (!applied.ok) {
       if (applied.code === 'REVISION_CONFLICT') throw Conflict(applied.error);
       throw BadRequest(applied.error);
+    }
+    // Destructive or out-of-scope batches need an approval minted for exactly this user, app, revision and batch.
+    const impact = analyzeChangeImpact(current.definition, applied.definition, input.commands as Parameters<typeof analyzeChangeImpact>[2]);
+    if (impact.destructive || impact.outOfScope) {
+      const ok = verifyApprovalToken(input.approvalToken, { userId, appId: id, expectedRevision: current.definition.revision, commands: input.commands }, env.jwtSecret);
+      if (!ok) throw Forbidden('This change needs approval. The approval is missing, stale, or was granted for a different change.');
     }
     if (!isAppDefinitionV2(settings.design) && settings.previousV1 === undefined) {
       settings.previousV1 = settings.design ?? null;

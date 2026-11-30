@@ -77,3 +77,21 @@ test('Catalog lists the item fields of every response array so the studio can of
   // two different arrays of the same operation are described separately, never merged
   assert.notDeepEqual(products!.fields.map((f) => f.path), categories!.fields.map((f) => f.path));
 });
+
+test('Deterministic test provider drives the V2 AI path: text edit, destructive approval flag, review is read-only', async () => {
+  const { deterministicStudioProvider, resolveStudioV2Turn, v1ToV2 } = await import('../src/shared/testapp/v2');
+  const def = v1ToV2({ v: 1, home: [{ id: 'featured', type: 'grid', title: 'Featured', action: 'getHome', dataPath: ['data', 'featuredProducts'], roles: { title: 'name' } }] } as any, { revision: 1 });
+  const ask = async (mode: string, request: string, componentId?: string) => {
+    const out = await deterministicStudioProvider({ system: '', user: JSON.stringify({ mode, screenId: 'home', componentId, request, current: def }), maxTokens: 100, tool: { name: 'studio_v2_reply' } as any });
+    return resolveStudioV2Turn(out.toolInput, { mode: mode as any, prompt: request, current: def, expectedRevision: 1, screenId: 'home', componentId });
+  };
+  const edit = await ask('text', 'Rename the title to "Hello"', 'featured.title');
+  assert.equal(edit.requiresApproval, false);
+  const title = JSON.stringify(edit.definition);
+  assert.ok(title.includes('"Hello"'));
+  assert.equal((await ask('review', 'Review this')).definition, null);
+  const del = await ask('edit', 'delete this', 'featured.card');
+  assert.equal(del.requiresApproval, true);
+  const none = await ask('edit', 'make it sparkle', 'featured.title');
+  assert.equal(none.definition, null);
+});

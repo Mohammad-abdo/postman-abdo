@@ -18,6 +18,8 @@ export const applyV2CommandsSchema = z.object({
   commands: commandBatchSchema,
   expectedRevision: z.number().int().min(0).optional(),
   requestId: z.string().trim().min(1).max(120).optional(),
+  /** Minted by /ai/studio-v2 for exactly this batch and revision; required when the batch is destructive or out of scope. */
+  approvalToken: z.string().max(200).optional(),
 });
 
 const scenario = z.enum(['success', 'empty', 'validation', 'unauthorized', 'notFound', 'serverError']);

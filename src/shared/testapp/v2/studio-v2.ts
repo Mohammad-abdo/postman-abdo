@@ -42,6 +42,10 @@ const aiAnswerSchema = z.object({
   commands: z.array(z.unknown()).max(50).optional(),
 });
 
+/** Text mode may drop the API binding of the text it rewrites (otherwise the new text would stay hidden), and nothing else. */
+const onlyClearsTextBinding = (b: Record<string, unknown> | undefined) =>
+  b === undefined || Object.entries(b).every(([k, v]) => (k === 'text' || k === 'label') && v === null);
+
 export function resolveStudioV2Turn(
   raw: unknown,
   input: StudioV2Turn
@@ -73,7 +77,7 @@ export function resolveStudioV2Turn(
 
   if (input.mode === 'text') {
     for (const cmd of parsedBatch) {
-      if (cmd.type !== 'updateComponent' || cmd.patch.layout || cmd.patch.style || cmd.patch.bindings || cmd.patch.actions) {
+      if (cmd.type !== 'updateComponent' || cmd.patch.layout || cmd.patch.style || cmd.patch.actions || !onlyClearsTextBinding(cmd.patch.bindings)) {
         throw new Error('Text mode may only update component text or label properties.');
       }
       if (input.componentId && cmd.componentId !== input.componentId) {

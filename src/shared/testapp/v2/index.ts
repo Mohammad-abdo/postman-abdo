@@ -8,3 +8,5 @@ export * from './studio-v2';
 export * from './catalog';
 export * from './blueprint-v2';
 export * from './visual-lint';
+export * from './approval';
+export * from './mock-provider';

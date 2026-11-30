@@ -6,7 +6,7 @@ import { Customization, customizationSchema, STYLES } from '../../shared/testapp
 import { DesignMode, Proposal, designPrompt, parseImage, designTool, parseProposals, parseReview, reviewPrompt, reviewTool } from '../../shared/testapp/ai-design';
 import { TestResult } from '../../shared/testapp/testing';
 import { resolveStudioTurn, studioPrompt, studioTool, StudioTurn } from '../../shared/testapp/studio-chat';
-import { buildApiCatalog, isAppDefinitionV2, readAppDefinition, resolveStudioV2Turn, studioV2Tool, StudioV2Turn } from '../../shared/testapp/v2';
+import { buildApiCatalog, deterministicStudioProvider, isAppDefinitionV2, mintApprovalToken, readAppDefinition, resolveStudioV2Turn, studioV2Tool, StudioV2Turn } from '../../shared/testapp/v2';
 import { Bundle } from '../../shared/testapp/types';
 import { z } from 'zod';
 import { apiKeysService, providerFor } from '../account/apikeys.service';
@@ -17,7 +17,8 @@ const today = () => {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 
-let provider: AiProvider | null = null;
+// Acceptance testing only: TESTAPP_AI_MOCK=1 swaps in a deterministic provider. It is ignored in production.
+let provider: AiProvider | null = process.env.TESTAPP_AI_MOCK === '1' && process.env.NODE_ENV !== 'production' ? deterministicStudioProvider : null;
 /** Tests/alternative providers can replace the provider. */
 export const setAiProvider = (p: AiProvider | null) => (provider = p);
 const getProvider = (): AiProvider => provider || anthropicProvider({ apiKey: env.ai.apiKey, model: env.ai.model, baseUrl: env.ai.baseUrl });
@@ -345,7 +346,10 @@ export const aiService = {
     const out = await complete(app.workspaceId, userId, prompt, 4000, { tool: studioV2Tool, feature: `v2-${input.mode}` });
     try {
       const resolved = resolveStudioV2Turn(out.toolInput, input);
-      return { ...resolved, tokens: out.inputTokens + out.outputTokens };
+      const approval = resolved.requiresApproval && resolved.pendingCommands
+        ? { expectedRevision: current.definition.revision, token: mintApprovalToken({ userId, appId, expectedRevision: current.definition.revision, commands: resolved.pendingCommands }, env.jwtSecret) }
+        : undefined;
+      return { ...resolved, ...(approval ? { approval } : {}), tokens: out.inputTokens + out.outputTokens };
     } catch (err) {
       throw new HttpError(422, err instanceof Error ? err.message : 'Invalid V2 AI command output');
     }
