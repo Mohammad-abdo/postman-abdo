@@ -238,6 +238,35 @@ test('Persistence, Revision Concurrency, Idempotency, Sharing Isolation, and Moc
     assert.equal(calls, 2);
     assert.match(retryHint, /at most 25 commands/);
     assert.equal(retried.reply, 'Smaller redesign');
+    // 11. P3: the AI is given the blueprint (evidence), the picked templates and the earlier turns, and the evidence comes back with the answer
+    let p3Prompt: any = null;
+    setAiProvider(async (args) => {
+      p3Prompt = JSON.parse(args.user);
+      return { text: '', toolInput: { reply: 'Used the catalog pattern.', commands: [{ type: 'updateComponent', screenId: 'home', componentId: 'featured-products.heading', patch: { props: { text: 'Evidence' } } }] }, inputTokens: 1, outputTokens: 1 };
+    });
+    const p3 = await aiService.studioV2Turn('user-1', 'app-1', {
+      ...turnInput,
+      mode: 'edit',
+      expectedRevision: (await testAppService.readDesignV2('user-1', 'app-1')).definition.revision,
+      current: (await testAppService.readDesignV2('user-1', 'app-1')).definition,
+      componentId: 'featured-products.heading',
+      history: [{ role: 'user', text: 'make the heading calmer' }, { role: 'assistant', text: 'Done.' }],
+      templates: [{ id: 'cafe', name: 'Cafe', category: 'food', theme: { primary: '#7C3AED', font: 'Cairo' } }],
+    });
+    assert.ok(p3Prompt.blueprint.patternId, 'blueprint reaches the model');
+    assert.ok(Array.isArray(p3Prompt.blueprint.patternRules));
+    assert.ok(['ar', 'en'].includes(p3Prompt.blueprint.language));
+    assert.ok(p3Prompt.blueprint.screens.length >= 1);
+    assert.equal(p3Prompt.templates[0].id, 'cafe');
+    assert.equal(p3Prompt.history.length, 2);
+    assert.equal(p3.evidence.patternId, p3Prompt.blueprint.patternId);
+    // the blueprint carries no secrets and no response samples
+    assert.ok(!JSON.stringify(p3Prompt.blueprint).includes('SECRET_TOKEN_123'));
+    // oversize or malformed hints are rejected before they reach the model
+    const { studioV2TurnSchema } = await import('../src/shared/testapp/v2/studio-v2');
+    assert.equal(studioV2TurnSchema.safeParse({ mode: 'edit', prompt: 'x', current: null, history: Array.from({ length: 17 }, () => ({ role: 'user', text: 'x' })) }).success, false);
+    assert.equal(studioV2TurnSchema.safeParse({ mode: 'edit', prompt: 'x', current: null, templates: [{ id: 'a', name: 'b', extra: 1 }] }).success, false);
+    assert.equal(studioV2TurnSchema.safeParse({ mode: 'edit', prompt: 'x', current: null, history: [{ role: 'system', text: 'x' }] }).success, false);
     // the approval cannot be replayed on the newer revision
     await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token }), /Revision mismatch|needs approval|not found/i);
   } finally {

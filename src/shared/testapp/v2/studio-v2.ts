@@ -17,6 +17,22 @@ export const studioV2TurnSchema = z.object({
   expectedRevision: z.number().int().min(0).optional(),
   screenId: z.string().max(160).default('home'),
   componentId: z.string().max(160).optional(),
+  /** Earlier turns of this conversation, so follow-ups like "make it bigger" keep their meaning. */
+  history: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(2000) }).strict()).max(16).optional(),
+  /** Business templates the person can pick a look from. Only their name, category and theme values are shared. */
+  templates: z
+    .array(
+      z
+        .object({
+          id: z.string().max(80),
+          name: z.string().max(80),
+          category: z.string().max(60).optional(),
+          theme: z.record(z.string().max(40), z.union([z.string().max(60), z.number()])).optional().refine((t) => !t || Object.keys(t).length <= 24, 'Too many theme values.'),
+        })
+        .strict()
+    )
+    .max(80)
+    .optional(),
 });
 export type StudioV2Turn = z.infer<typeof studioV2TurnSchema>;
 

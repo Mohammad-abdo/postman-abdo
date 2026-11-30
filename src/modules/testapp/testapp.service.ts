@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
+import { designEvidence } from './ai.service';
 import { AppDefinitionV2, analyzeChangeImpact, applyCommandBatch, buildApiCatalog, verifyApprovalToken, isAppDefinitionV2, lintDefinition, readAppDefinition, fieldsResolverFromCatalog } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { env } from '../../config/env';
@@ -228,6 +229,14 @@ export const testAppService = {
     const app = await access(userId, id);
     const v = await version(id, app.currentVersionId);
     return buildApiCatalog(bundleOf(v as any));
+  },
+
+  /** The design plan for this API (pattern, direction, screens, gaps), read-only. */
+  async blueprintV2(userId: string, id: string) {
+    const app = await access(userId, id);
+    const v = await version(id, app.currentVersionId);
+    const bundle = bundleOf(v as any);
+    return designEvidence(bundle, buildApiCatalog(bundle));
   },
 
   /** Visual feedback on the saved design. Reads only; V1 designs are linted through their in-memory V2 form. */
