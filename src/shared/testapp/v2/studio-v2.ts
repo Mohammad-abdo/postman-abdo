@@ -4,7 +4,7 @@
  * validated against AppDefinitionV2 and Component Registry.
  */
 import { z } from 'zod';
-import { applyCommandBatch, commandBatchSchema, StudioCommand } from './commands';
+import { applyCommandBatch, commandBatchSchema, isAppLevelCommand, StudioCommand } from './commands';
 import { AppDefinitionV2 } from './definition';
 import { analyzeChangeImpact, ChangeImpact } from './impact';
 import { readAppDefinition } from './migrate-v1';
@@ -29,7 +29,7 @@ export const studioV2Tool = {
       reply: { type: 'string' },
       commands: {
         type: 'array',
-        description: 'Ordered atomic batch of V2 commands (addComponent, updateComponent, removeComponent, moveComponent, duplicateComponent, bindData). Omit for review mode.',
+        description: 'Ordered atomic batch of V2 commands. Component commands: addComponent, updateComponent, removeComponent, moveComponent, duplicateComponent, bindData. App-level commands: setTheme {patch}, setBrand {patch}, setTabs {tabs}, setAb {patch}. The person approves app-level commands before they apply. Omit for review mode.',
         items: { type: 'object' },
       },
     },
@@ -74,6 +74,10 @@ export function resolveStudioV2Turn(
   }
 
   const parsedBatch = commandBatchSchema.parse(commands);
+  const hasAppLevel = parsedBatch.some((c) => isAppLevelCommand(c));
+  if (hasAppLevel && input.mode === 'text') {
+    throw new Error('Text mode cannot change the theme, brand, tabs or A/B settings.');
+  }
 
   if (input.mode === 'text') {
     for (const cmd of parsedBatch) {
@@ -103,7 +107,8 @@ export function resolveStudioV2Turn(
   });
 
   // Redesign is an explicit request to rebuild the screen: apply it directly. The change list is returned and the inverse batch restores the old design.
-  if (input.mode !== 'redesign' && (impact.destructive || impact.outOfScope)) {
+  // App-level changes (theme, brand, tabs, A/B) always wait for the person, in every mode.
+  if (hasAppLevel || (input.mode !== 'redesign' && (impact.destructive || impact.outOfScope))) {
     return {
       reply: answer.reply,
       definition: null,

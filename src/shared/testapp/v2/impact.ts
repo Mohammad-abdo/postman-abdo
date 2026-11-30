@@ -3,10 +3,12 @@
  * Compares before/after AppDefinitionV2 states (and command batches) to detect
  * destructive or out-of-scope changes beyond simple command-name checks.
  */
-import type { StudioCommand } from './commands';
+import { isAppLevelCommand, type StudioCommand } from './commands';
 import type { AppDefinitionV2, ComponentNode } from './definition';
 
 export interface ChangeImpact {
+  /** App-level settings changed (theme, brand, tabs, A/B): always shown to the person and approved before they are stored. */
+  appLevel: boolean;
   destructive: boolean;
   outOfScope: boolean;
   reasons: string[];
@@ -88,6 +90,15 @@ export function analyzeChangeImpact(
     reasons.push('Moved component across containers (verify binding scope).');
   }
 
+  const appLevel = commands.some((c) => isAppLevelCommand(c));
+  if (appLevel) {
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    if (!same(before.theme, after.theme)) reasons.push('Changes the app theme (colors, fonts or style).');
+    if (!same(before.brand, after.brand)) reasons.push('Changes the brand (name, tagline, icon or logo).');
+    if (!same(before.tabs, after.tabs)) reasons.push('Changes the tab bar.');
+    if (!same(before.ab, after.ab)) reasons.push('Changes A/B test settings (nothing is started or published).');
+  }
+
   const maxTouched = options.maxTouchedComponents ?? 8;
   const totalTouched = addedComponents + removedComponents + modifiedComponents;
   const outOfScope =
@@ -107,8 +118,9 @@ export function analyzeChangeImpact(
     totalTouched > maxTouched;
 
   return {
+    appLevel,
     destructive,
-    outOfScope,
+    outOfScope: outOfScope || appLevel,
     reasons,
     stats: {
       addedComponents,

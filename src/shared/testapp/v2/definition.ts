@@ -275,47 +275,50 @@ export function measureTree(
   return { maxDepth, count, duplicateId: null };
 }
 
+export const themeObjectSchema = z
+  .object({
+    direction: z.enum(['ltr', 'rtl']).default('ltr'),
+    mode: z.enum(['light', 'dark']).optional(),
+    primary: hexColor.optional(),
+    accent: hexColor.optional(),
+    background: hexColor.optional(),
+    surface: hexColor.optional(),
+    text: hexColor.optional(),
+    muted: hexColor.optional(),
+    radius: z.number().min(0).max(40).optional(),
+    style: z.enum(STYLES).optional(),
+    font: z.enum(FONTS).optional(),
+    headingFont: z.enum(FONTS).optional(),
+    density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
+    tabStyle: z.enum(['floating', 'docked', 'minimal']).optional(),
+    headerStyle: z.enum(['large', 'centered', 'compact']).optional(),
+    cardStyle: z.enum(['shadow', 'outline', 'flat', 'glass']).optional(),
+    scale: z.number().min(0.8).max(1.3).optional(),
+    transition: z.enum(['slide', 'fade', 'zoom', 'none']).optional(),
+    buttonStyle: z.enum(['rounded', 'pill', 'square']).optional(),
+    motion: z.enum(['none', 'subtle', 'lively']).optional(),
+    pattern: z.enum(['none', 'dots', 'grid', 'waves']).optional(),
+    gradient: z.enum(['none', 'soft', 'vivid']).optional(),
+    iconStyle: z.enum(['filled', 'outlined', 'rounded', 'sharp', 'twotone']).optional(),
+    template: shortText(60).optional(),
+  })
+  .strict();
+
+export const brandSchema = z
+  .object({ name: shortText(60), tagline: shortText(120), icon: safeIcon, logo: z.union([httpsUrl, z.literal('')]) })
+  .partial()
+  .strict();
+export const abSchema = z.object({ name: shortText(40), split: z.number().int().min(5).max(95) }).partial().strict();
+
 export const appDefinitionV2Schema = z
   .object({
     v: z.literal(2),
     sourceVersionId: shortText(160).default('unknown'),
     revision: z.number().int().min(0).default(0),
     entryScreen: stableId.default('home'),
-    theme: z
-      .object({
-        direction: z.enum(['ltr', 'rtl']).default('ltr'),
-        mode: z.enum(['light', 'dark']).optional(),
-        primary: hexColor.optional(),
-        accent: hexColor.optional(),
-        background: hexColor.optional(),
-        surface: hexColor.optional(),
-        text: hexColor.optional(),
-        muted: hexColor.optional(),
-        radius: z.number().min(0).max(40).optional(),
-        style: z.enum(STYLES).optional(),
-        font: z.enum(FONTS).optional(),
-        headingFont: z.enum(FONTS).optional(),
-        density: z.enum(['compact', 'comfortable', 'spacious']).optional(),
-        tabStyle: z.enum(['floating', 'docked', 'minimal']).optional(),
-        headerStyle: z.enum(['large', 'centered', 'compact']).optional(),
-        cardStyle: z.enum(['shadow', 'outline', 'flat', 'glass']).optional(),
-        scale: z.number().min(0.8).max(1.3).optional(),
-        transition: z.enum(['slide', 'fade', 'zoom', 'none']).optional(),
-        buttonStyle: z.enum(['rounded', 'pill', 'square']).optional(),
-        motion: z.enum(['none', 'subtle', 'lively']).optional(),
-        pattern: z.enum(['none', 'dots', 'grid', 'waves']).optional(),
-        gradient: z.enum(['none', 'soft', 'vivid']).optional(),
-        iconStyle: z.enum(['filled', 'outlined', 'rounded', 'sharp', 'twotone']).optional(),
-        template: shortText(60).optional(),
-      })
-      .strict()
-      .default({ direction: 'ltr' }),
+    theme: themeObjectSchema.default({ direction: 'ltr' }),
     tokens: z.record(shortText(80), z.union([hexColor, z.number(), shortText(120)])).default({}),
-    brand: z
-      .object({ name: shortText(60), tagline: shortText(120), icon: safeIcon, logo: z.union([httpsUrl, z.literal('')]) })
-      .partial()
-      .strict()
-      .optional(),
+    brand: brandSchema.optional(),
     splash: z.object({ style: z.enum(['brand', 'gradient', 'minimal']), duration: z.number().int().min(0).max(4000) }).partial().strict().optional(),
     login: z
       .object({
@@ -342,7 +345,7 @@ export const appDefinitionV2Schema = z
       .partial()
       .strict()
       .optional(),
-    ab: z.object({ name: shortText(40), split: z.number().int().min(5).max(95) }).partial().strict().optional(),
+    ab: abSchema.optional(),
     css: safeCss.optional(),
     dataSources: z.record(stableId, dataSourceSchema).default({}),
     state: z.record(shortText(60), z.object({ type: z.enum(['string', 'number', 'boolean', 'object', 'array']), initial: z.unknown() }).strict()).default({}),

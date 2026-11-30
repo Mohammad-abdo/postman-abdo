@@ -28,6 +28,24 @@ export const deterministicStudioProvider: AiProvider = async (args) => {
   if (ctx.mode === 'review') {
     return done({ reply: `Review: screen "${screen.id}" has ${JSON.stringify(screen.root).match(/"type"/g)?.length ?? 0} components. No changes made.` });
   }
+  // App-level requests (the real model uses the same commands; the person approves them before they apply).
+  const hex = request.match(/#[0-9a-fA-F]{6}/)?.[0];
+  if (/theme|primary color/.test(lower) && hex) {
+    return done({ reply: `Changing the primary color to ${hex}.`, commands: [{ type: 'setTheme', patch: { primary: hex } }] });
+  }
+  if (/brand name/.test(lower) && request.match(/["“']([^"”']{1,60})["”']/)) {
+    return done({ reply: 'Renaming the brand.', commands: [{ type: 'setBrand', patch: { name: request.match(/["“']([^"”']{1,60})["”']/)![1] } }] });
+  }
+  if (/a\/b|ab test/.test(lower)) {
+    const split = Number(request.match(/(\d{1,2})\s*%/)?.[1] ?? 50);
+    return done({ reply: `Setting the A/B split to ${split}% (settings only, nothing is started).`, commands: [{ type: 'setAb', patch: { name: 'studio-test', split } }] });
+  }
+  if (/hide.*tab/.test(lower)) {
+    const tabs = (ctx.current as unknown as { tabs?: { id: string; label: string; icon: string; screen: string; hidden?: boolean }[] }).tabs || [];
+    const name = request.match(/["“']([^"”']{1,30})["”']/)?.[1]?.toLowerCase();
+    const next = tabs.map((t) => (t.label.toLowerCase() === name ? { ...t, hidden: true } : t));
+    return done({ reply: `Hiding the "${name}" tab.`, commands: [{ type: 'setTabs', tabs: next }] });
+  }
   if (!target) return done({ reply: 'Select a component on the canvas first, so I know what to change.' });
 
   if (/\b(remove|delete)\b/.test(lower)) {

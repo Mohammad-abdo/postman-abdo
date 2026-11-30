@@ -11,10 +11,15 @@ import {
   appDefinitionV2Schema,
   bindingRefSchema,
   componentNodeSchema,
+  abSchema,
+  brandSchema,
   layoutSchema,
   styleSchema,
+  tabSchema,
+  themeObjectSchema,
   visibilitySchema,
 } from './definition';
+import { contrastRatio } from './visual-lint';
 import { V2_LIMITS, shortText, stableId } from './limits';
 import { validateComponentAgainstRegistry } from './registry';
 
@@ -104,7 +109,50 @@ const removeReusableCmd = z
   })
   .strict();
 
+/* ---- App-level commands (theme, brand, tabs, A/B). Every field comes from an allowlist: the same schemas the stored definition uses. ---- */
+
+/** Settings that may be changed. `null` removes an optional setting. Values are validated by the stored schema. */
+const nullablePatch = (shape: Record<string, z.ZodTypeAny>) =>
+  z.object(Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, v.nullable().optional()]))).strict();
+
+const themePatchSchema = nullablePatch(themeObjectSchema.shape).refine((p) => Object.keys(p).length > 0, 'Theme patch is empty.');
+const brandPatchSchema = nullablePatch(brandSchema.shape).refine((p) => Object.keys(p).length > 0, 'Brand patch is empty.');
+const abPatchSchema = nullablePatch(abSchema.shape).refine((p) => Object.keys(p).length > 0, 'A/B patch is empty.');
+
+/** Design tokens that follow a theme setting, so a recolor also reaches components that use the token. */
+const TOKEN_FOR_THEME: Record<string, string> = {
+  primary: 'color.primary',
+  accent: 'color.accent',
+  background: 'color.background',
+  surface: 'color.surface',
+  text: 'color.text',
+  muted: 'color.muted',
+  radius: 'radius.card',
+};
+const tokenValue = z.union([z.string().max(120), z.number(), z.null()]);
+
+const setThemeCmd = z
+  .object({
+    type: z.literal('setTheme'),
+    patch: themePatchSchema,
+    /** Set by Undo so the tokens go back exactly as they were. Forward commands leave it out. */
+    tokens: z.record(z.string().max(80), tokenValue).optional(),
+  })
+  .strict();
+const setBrandCmd = z.object({ type: z.literal('setBrand'), patch: brandPatchSchema }).strict();
+/** Replaces the tab bar. `null` removes the override (the generated tabs return). */
+const setTabsCmd = z.object({ type: z.literal('setTabs'), tabs: z.array(tabSchema).min(1).max(V2_LIMITS.maxTabs).nullable() }).strict();
+/** Changes the experiment settings only. It never publishes or starts anything; variants still need to be set on sections. */
+const setAbCmd = z.object({ type: z.literal('setAb'), patch: abPatchSchema }).strict();
+
+export const APP_LEVEL_COMMANDS = ['setTheme', 'setBrand', 'setTabs', 'setAb'] as const;
+export const isAppLevelCommand = (c: { type: string }) => (APP_LEVEL_COMMANDS as readonly string[]).includes(c.type);
+
 export const studioCommandSchema = z.discriminatedUnion('type', [
+  setThemeCmd,
+  setBrandCmd,
+  setTabsCmd,
+  setAbCmd,
   addComponentCmd,
   updateComponentCmd,
   removeComponentCmd,
@@ -182,10 +230,92 @@ function cloneWithFreshIds(node: ComponentNode, usedIds: Set<string>, prefix?: s
   return copy;
 }
 
+const show = (v: unknown) => (v === undefined || v === null ? 'unset' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+/** Applies a patch to an object. `null` removes a key. Returns what to patch to undo it, and a readable before -> after list. */
+function patchObject(target: Record<string, unknown>, patch: Record<string, unknown>, label: string) {
+  const undo: Record<string, unknown> = {};
+  const lines: string[] = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue;
+    undo[k] = target[k] === undefined ? null : target[k];
+    if (JSON.stringify(target[k]) !== JSON.stringify(v ?? undefined)) lines.push(`${label} ${k}: ${show(target[k])} -> ${show(v)}`);
+    if (v === null) delete target[k];
+    else target[k] = v;
+  }
+  return { undo, lines };
+}
+
+type AppLevelCommand = Extract<StudioCommand, { type: 'setTheme' | 'setBrand' | 'setTabs' | 'setAb' }>;
+
+function applyAppLevel(def: AppDefinitionV2, cmd: AppLevelCommand): { inverse: StudioCommand; summary: string } {
+  switch (cmd.type) {
+    case 'setTheme': {
+      const theme = def.theme as Record<string, unknown>;
+      const { undo, lines } = patchObject(theme, cmd.patch as Record<string, unknown>, 'Theme');
+      // A forward command moves the matching tokens along; Undo carries the exact previous tokens.
+      const tokens = (def.tokens ||= {}) as Record<string, unknown>;
+      const prevTokens: Record<string, unknown> = {};
+      const wanted: Record<string, unknown> = cmd.tokens ? { ...cmd.tokens } : {};
+      if (!cmd.tokens) {
+        for (const [k, v] of Object.entries(cmd.patch as Record<string, unknown>)) {
+          const token = TOKEN_FOR_THEME[k];
+          if (token && v !== null && v !== undefined && token in tokens) wanted[token] = v;
+        }
+      }
+      for (const [token, v] of Object.entries(wanted)) {
+        prevTokens[token] = tokens[token] === undefined ? null : tokens[token];
+        if (v === null) delete tokens[token];
+        else tokens[token] = v as string | number;
+      }
+      // Context check: text that cannot be read on its background is refused, not silently applied.
+      const touchesColors = !cmd.tokens && ('text' in cmd.patch || 'background' in cmd.patch);
+      const ratio = touchesColors && typeof theme.text === 'string' && typeof theme.background === 'string' ? contrastRatio(theme.text, theme.background) : null;
+      if (ratio !== null && ratio < 3) throw new Error(`Theme text ${theme.text} on background ${theme.background} has contrast ${ratio.toFixed(1)}:1 (minimum 3:1).`);
+      return {
+        inverse: { type: 'setTheme', patch: undo, ...(Object.keys(prevTokens).length ? { tokens: prevTokens } : {}) } as StudioCommand,
+        summary: lines.join('; ') || 'Theme unchanged',
+      };
+    }
+    case 'setBrand': {
+      const brand = (def.brand ||= {}) as Record<string, unknown>;
+      const { undo, lines } = patchObject(brand, cmd.patch as Record<string, unknown>, 'Brand');
+      if (!Object.keys(brand).length) delete def.brand;
+      return { inverse: { type: 'setBrand', patch: undo } as StudioCommand, summary: lines.join('; ') || 'Brand unchanged' };
+    }
+    case 'setAb': {
+      const ab = (def.ab ||= {}) as Record<string, unknown>;
+      const { undo, lines } = patchObject(ab, cmd.patch as Record<string, unknown>, 'A/B');
+      if (!Object.keys(ab).length) delete def.ab;
+      return { inverse: { type: 'setAb', patch: undo } as StudioCommand, summary: `${lines.join('; ') || 'A/B unchanged'} (settings only, nothing is started)` };
+    }
+    case 'setTabs': {
+      if (cmd.tabs) {
+        const ids = new Set<string>();
+        const known = new Set([...def.screens.map((sc) => sc.id), ...(def.tabs || []).map((t) => t.screen)]);
+        for (const tab of cmd.tabs) {
+          if (ids.has(tab.id)) throw new Error(`Tab id "${tab.id}" is used twice.`);
+          ids.add(tab.id);
+          if (!known.has(tab.screen)) throw new Error(`Tab "${tab.label}" points to screen "${tab.screen}", which does not exist.`);
+        }
+        if (cmd.tabs.every((t) => t.hidden)) throw new Error('At least one tab must stay visible.');
+      }
+      const prev = def.tabs ? structuredClone(def.tabs) : null;
+      if (cmd.tabs) def.tabs = structuredClone(cmd.tabs);
+      else delete def.tabs;
+      return {
+        inverse: { type: 'setTabs', tabs: prev } as StudioCommand,
+        summary: cmd.tabs ? `Tabs: ${(prev || []).map((t) => t.label).join(', ') || 'generated'} -> ${cmd.tabs.map((t) => t.label).join(', ')}` : 'Tabs reset to the generated ones',
+      };
+    }
+  }
+}
+
 function applySingle(
   def: AppDefinitionV2,
   cmd: StudioCommand
 ): { inverse: StudioCommand; summary: string } {
+  if (cmd.type === 'setTheme' || cmd.type === 'setBrand' || cmd.type === 'setTabs' || cmd.type === 'setAb') return applyAppLevel(def, cmd);
   const screen = def.screens.find((s) => s.id === cmd.screenId);
   if (!screen) throw new Error(`Screen "${cmd.screenId}" not found.`);
 
