@@ -3,6 +3,7 @@
  * Converts V1 Customization (or null) into AppDefinitionV2 in memory without
  * mutating or losing V1 data. Unsupported sections fall back to LegacySection.
  */
+import { guessCardRoles, mergeRoles, type RoleField } from './roles';
 import type { Customization } from '../design/customize';
 import {
   AppDefinitionV2,
@@ -38,8 +39,12 @@ function mapVisibility(sec: V1Section): VisibilityRule | undefined {
 export const keepsAudienceRules = (sec: V1Section): boolean =>
   Boolean(sec.variant) || (!!sec.device && sec.device !== 'all') || sec.hidden === true;
 
-function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef>): ComponentNode {
+export type FieldsFor = (sec: V1Section) => RoleField[] | undefined;
+
+function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef>, fieldsFor?: FieldsFor): ComponentNode {
   const visibility = mapVisibility(sec);
+  // Roles: what the person set wins; missing ones are guessed from the API's real fields (only when the catalog is known).
+  const roles = mergeRoles(sec.roles as Record<string, string | undefined> | undefined, guessCardRoles(fieldsFor?.(sec)));
 
   if (LIST_SECTION_TYPES.has(sec.type) && sec.action && !keepsAudienceRules(sec)) {
     const dsId = `ds.${sec.id}`;
@@ -64,7 +69,7 @@ function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef
         ...(sec.type === 'chips' ? { layout: { width: 64 } } : {}),
         style: { aspectRatio: 1, objectFit: sec.look?.fit || 'cover', borderRadius: sec.type === 'chips' ? 16 : 8 },
         bindings: {
-          src: { scope: 'item', path: [sec.roles?.image || 'image'] },
+          src: { scope: 'item', path: [roles.image || 'image'] },
         },
       });
     }
@@ -76,19 +81,19 @@ function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef
         props: { text: sec.title || 'Title', variant: 'title' },
         style: { fontSize: 14, fontWeight: 'semibold' },
         bindings: {
-          text: { scope: 'item', path: [sec.roles?.title || 'name'] },
+          text: { scope: 'item', path: [roles.title || 'name'] },
         },
       });
     }
 
-    if (sec.roles?.price && !hidden.has('price')) {
+    if (roles.price && !hidden.has('price')) {
       cardChildren.push({
         id: `${sec.id}.price`,
         type: 'Text',
         props: { text: '', variant: 'caption' },
         style: { fontSize: 13 },
         bindings: {
-          text: { scope: 'item', path: [sec.roles.price], transform: 'currency' },
+          text: { scope: 'item', path: [roles.price], transform: 'currency' },
         },
       });
     }
@@ -154,7 +159,7 @@ function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef
 
 export function v1ToV2(
   v1: Customization | null | undefined,
-  options: { sourceVersionId?: string; revision?: number; direction?: 'ltr' | 'rtl' } = {}
+  options: { sourceVersionId?: string; revision?: number; direction?: 'ltr' | 'rtl'; fieldsFor?: FieldsFor } = {}
 ): AppDefinitionV2 {
   const dataSources: Record<string, DataSourceDef> = {};
   const homeSections = v1?.home || [];
@@ -169,7 +174,7 @@ export function v1ToV2(
       id: 'home.root',
       type: 'Container',
       layout: { direction: 'column', gap: 12, align: 'stretch' },
-      children: homeSections.map((sec) => sectionToNode(sec, dataSources)),
+      children: homeSections.map((sec) => sectionToNode(sec, dataSources, options.fieldsFor)),
     },
   };
 
@@ -185,7 +190,7 @@ export function v1ToV2(
       id: `${p.id}.root`,
       type: 'Container',
       layout: { direction: 'column', gap: 12, align: 'stretch' },
-      children: p.sections.map((sec) => sectionToNode(sec, dataSources)),
+      children: p.sections.map((sec) => sectionToNode(sec, dataSources, options.fieldsFor)),
     },
   }));
 
@@ -235,7 +240,7 @@ export function v1ToV2(
 
 export function readAppDefinition(
   raw: unknown,
-  options: { sourceVersionId?: string; direction?: 'ltr' | 'rtl' } = {}
+  options: { sourceVersionId?: string; direction?: 'ltr' | 'rtl'; fieldsFor?: FieldsFor } = {}
 ): { ok: true; definition: AppDefinitionV2; sourceVersion: 'empty' | 'v1' | 'v2' } | { ok: false; error: string } {
   if (raw == null) {
     return {

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
-import { AppDefinitionV2, analyzeChangeImpact, applyCommandBatch, buildApiCatalog, verifyApprovalToken, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
+import { AppDefinitionV2, analyzeChangeImpact, applyCommandBatch, buildApiCatalog, verifyApprovalToken, isAppDefinitionV2, lintDefinition, readAppDefinition, fieldsResolverFromCatalog } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { env } from '../../config/env';
 import { json, prisma } from '../../core/database/prisma';
@@ -121,6 +121,18 @@ function redactSecrets(value: unknown, depth = 0): unknown {
   return value;
 }
 
+/** Migration options for reading a design as V2. A V1 design also gets the API's real fields, so sections that named no card roles bind the right fields. */
+async function migrationOptions(app: { id: string; currentVersionId: string | null }, design: unknown) {
+  const base = { sourceVersionId: app.currentVersionId || 'unknown' };
+  if (isAppDefinitionV2(design)) return base;
+  try {
+    const v = await version(app.id, app.currentVersionId);
+    return { ...base, fieldsFor: fieldsResolverFromCatalog(buildApiCatalog(bundleOf(v as any))) };
+  } catch {
+    return base; // without the catalog the migration keeps its defaults
+  }
+}
+
 export const testAppService = {
   async analyze(userId: string, collectionId: string) {
     await assertCollectionAccess(userId, collectionId);
@@ -229,7 +241,7 @@ export const testAppService = {
   async readDesignV2(userId: string, id: string) {
     const app = await access(userId, id);
     const settings = settingsOf(app) as { design?: unknown };
-    const read = readAppDefinition(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+    const read = readAppDefinition(settings.design ?? null, await migrationOptions(app, settings.design));
     if (!read.ok) throw BadRequest(read.error);
     return { definition: read.definition, sourceVersion: read.sourceVersion };
   },
@@ -250,7 +262,7 @@ export const testAppService = {
       }
       return lastReq.result as { definition: AppDefinitionV2; inverseBatch: unknown[]; changes: string[] };
     }
-    const current = readAppDefinition(settings.design ?? null, { sourceVersionId: app.currentVersionId || 'unknown' });
+    const current = readAppDefinition(settings.design ?? null, await migrationOptions(app, settings.design));
     if (!current.ok) throw BadRequest(current.error);
     const applied = applyCommandBatch(current.definition, input.commands, { expectedRevision: input.expectedRevision });
     if (!applied.ok) {

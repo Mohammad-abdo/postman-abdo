@@ -10,3 +10,4 @@ export * from './blueprint-v2';
 export * from './visual-lint';
 export * from './approval';
 export * from './mock-provider';
+export * from './roles';

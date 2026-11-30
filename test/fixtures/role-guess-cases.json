@@ -1,0 +1,30 @@
+{
+  "description": "Card role guessing for migrated V1 sections: fields as the API catalog reports them, the V1 section, and the bindings the migration must produce.",
+  "cases": {
+    "categories-without-roles": {
+      "fields": [ { "path": "id", "kind": "number" }, { "path": "title", "kind": "text" }, { "path": "icon", "kind": "image" } ],
+      "section": { "id": "cats", "type": "chips", "title": "Categories", "action": "a", "dataPath": ["data", "categories"] },
+      "expect": { "title": "title", "image": "icon", "price": null }
+    },
+    "products-without-roles": {
+      "fields": [ { "path": "id", "kind": "number" }, { "path": "name", "kind": "text" }, { "path": "price", "kind": "number" }, { "path": "image", "kind": "image" }, { "path": "category", "kind": "text" } ],
+      "section": { "id": "prods", "type": "grid", "title": "Products", "action": "a", "dataPath": ["data", "items"] },
+      "expect": { "title": "name", "image": "image", "price": "price" }
+    },
+    "explicit-roles-win": {
+      "fields": [ { "path": "name", "kind": "text" }, { "path": "label", "kind": "text" }, { "path": "price", "kind": "number" }, { "path": "image", "kind": "image" }, { "path": "thumb", "kind": "image" } ],
+      "section": { "id": "p", "type": "grid", "action": "a", "dataPath": ["data", "items"], "roles": { "title": "label", "image": "thumb" } },
+      "expect": { "title": "label", "image": "thumb", "price": "price" }
+    },
+    "insufficient-data-keeps-defaults": {
+      "fields": [ { "path": "id", "kind": "number" }, { "path": "created_at", "kind": "text" } ],
+      "section": { "id": "x", "type": "list", "action": "a", "dataPath": ["data", "rows"] },
+      "expect": { "title": "name", "image": "image", "price": null }
+    },
+    "no-fields-keeps-defaults": {
+      "fields": null,
+      "section": { "id": "y", "type": "list", "action": "a", "dataPath": ["data", "rows"] },
+      "expect": { "title": "name", "image": "image", "price": null }
+    }
+  }
+}
