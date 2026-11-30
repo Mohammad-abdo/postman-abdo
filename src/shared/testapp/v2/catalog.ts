@@ -18,11 +18,25 @@ export interface CatalogEndpoint {
   authType: string;
   inputNames: string[];
   arrayPaths: string[][];
+  /** Every array in the responses with the fields of one item, so the studio can offer real paths instead of free text. */
+  arrays: CatalogArray[];
   capabilities: {
     pagination: boolean;
     search: boolean;
     filter: boolean;
   };
+}
+
+export interface CatalogField {
+  /** Dot path inside one item, e.g. `name` or `brand.title`. */
+  path: string;
+  type: string;
+  /** What the field looks like it holds, from its name and format. */
+  kind: 'image' | 'text' | 'number' | 'boolean' | 'other';
+}
+export interface CatalogArray {
+  path: string[];
+  fields: CatalogField[];
 }
 
 export interface AmbiguousField {
@@ -76,6 +90,32 @@ export function extractArrayPaths(node: SchemaNode | undefined, prefix: string[]
   return [];
 }
 
+const IMAGE_NAME = /(image|img|photo|picture|thumbnail|avatar|logo|icon|cover|banner)/i;
+
+function kindOf(name: string, node: SchemaNode): CatalogField['kind'] {
+  if (node.type === 'string' && (IMAGE_NAME.test(name) || node.format === 'uri' || (typeof node.example === 'string' && /^https?:\/\/\S+\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(node.example)))) return 'image';
+  if (node.type === 'string') return 'text';
+  if (node.type === 'number' || node.type === 'integer') return 'number';
+  if (node.type === 'boolean') return 'boolean';
+  return 'other';
+}
+
+/** Item fields (top level and one nested object level) of the array at `path`. */
+export function describeArray(root: SchemaNode | undefined, path: string[]): CatalogArray {
+  let node = root;
+  for (const key of path) node = node?.properties?.[key];
+  const item = node?.items;
+  const fields: CatalogField[] = [];
+  for (const [name, child] of Object.entries(item?.properties || {})) {
+    if (child.type === 'object' && child.properties) {
+      for (const [sub, grand] of Object.entries(child.properties)) fields.push({ path: `${name}.${sub}`, type: grand.type, kind: kindOf(sub, grand) });
+    } else if (child.type !== 'array') {
+      fields.push({ path: name, type: child.type, kind: kindOf(name, child) });
+    }
+  }
+  return { path, fields: fields.slice(0, 60) };
+}
+
 function detectAmbiguousFields(entityId: string, roles: FieldRoles, bundle: Bundle): AmbiguousField[] {
   const out: AmbiguousField[] = [];
   const statusField = roles.status;
@@ -118,6 +158,7 @@ export function buildApiCatalog(bundle: Bundle): ApiIntelligenceCatalog {
     ];
 
     const arrayPaths: string[][] = [];
+    const arrays: CatalogArray[] = [];
     const seenPath = new Set<string>();
     if (contractEp) {
       for (const resp of Object.values(contractEp.responses)) {
@@ -126,6 +167,7 @@ export function buildApiCatalog(bundle: Bundle): ApiIntelligenceCatalog {
           if (!seenPath.has(key)) {
             seenPath.add(key);
             arrayPaths.push(p);
+            arrays.push(describeArray(resp.schema, p));
           }
         }
       }
@@ -142,6 +184,7 @@ export function buildApiCatalog(bundle: Bundle): ApiIntelligenceCatalog {
       authType: ep.auth.type,
       inputNames,
       arrayPaths,
+      arrays,
       capabilities: {
         pagination: queryNames.some((n) => PAGINATION_PARAM.test(n)),
         search: queryNames.some((n) => SEARCH_PARAM.test(n)),

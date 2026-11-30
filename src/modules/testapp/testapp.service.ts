@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
-import { AppDefinitionV2, applyCommandBatch, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
+import { AppDefinitionV2, applyCommandBatch, buildApiCatalog, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { json, prisma } from '../../core/database/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../core/errors/http-error';
@@ -207,6 +207,13 @@ export const testAppService = {
     const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
     if (!updated.count) throw Conflict('The app changed during save. Reload and retry.');
     return { customization };
+  },
+
+  /** The redacted API catalog (endpoints, array paths and item fields) the studio uses for visual data binding. */
+  async catalogV2(userId: string, id: string) {
+    const app = await access(userId, id);
+    const v = await version(id, app.currentVersionId);
+    return buildApiCatalog(bundleOf(v as any));
   },
 
   /** Visual feedback on the saved design. Reads only; V1 designs are linted through their in-memory V2 form. */

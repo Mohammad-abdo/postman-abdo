@@ -6,7 +6,7 @@ import type { AppDefinitionV2, ComponentNode } from './definition';
 
 export type LintSeverity = 'error' | 'warning' | 'info';
 export interface LintIssue {
-  rule: 'contrast' | 'tiny-text' | 'tap-target' | 'overflow' | 'rtl' | 'missing-alt' | 'empty-state' | 'unbound-repeater' | 'low-opacity';
+  rule: 'contrast' | 'tiny-text' | 'tap-target' | 'overflow' | 'rtl' | 'missing-alt' | 'unbound-repeater' | 'low-opacity';
   severity: LintSeverity;
   screenId: string;
   componentId: string;
@@ -113,10 +113,10 @@ export function lintDefinition(def: AppDefinitionV2): LintIssue[] {
     }
 
     if (node.type === 'Repeater') {
-      if (!node.bindings?.data) add('unbound-repeater', 'error', 'Repeater has no data binding.', `Bind "${node.id}" to a data source.`);
-      const states = new Set<string>([...Object.keys(node.variants || {}), ...(Array.isArray(props.states) ? (props.states as string[]) : [])]);
-      if (!['loading', 'empty', 'error'].every((s) => states.has(s))) {
-        add('empty-state', 'info', 'Repeater is missing loading, empty or error states.', `Add loading, empty and error states to "${node.id}".`);
+      // The renderer shows loading, empty and error states on its own; a repeater only needs data: a data source (props.source) or an explicit binding.
+      const source = typeof props.source === 'string' ? props.source : '';
+      if (!node.bindings?.data && !(source && def.dataSources[source])) {
+        add('unbound-repeater', 'error', source ? `Repeater uses data source "${source}", which does not exist.` : 'Repeater has no data source.', `Bind "${node.id}" to a data source.`);
       }
     }
 

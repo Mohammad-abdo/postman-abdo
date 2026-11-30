@@ -52,7 +52,9 @@ function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef
         id: `${sec.id}.image`,
         type: 'Image',
         props: { alt: sec.title || 'Item' },
-        style: { aspectRatio: 1, objectFit: sec.look?.fit || 'cover', borderRadius: 8 },
+        // Chip lists show small icons, not full-width pictures.
+        ...(sec.type === 'chips' ? { layout: { width: 64 } } : {}),
+        style: { aspectRatio: 1, objectFit: sec.look?.fit || 'cover', borderRadius: sec.type === 'chips' ? 16 : 8 },
         bindings: {
           src: { scope: 'item', path: [sec.roles?.image || 'image'] },
         },
@@ -84,7 +86,7 @@ function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef
     }
 
     const repeaterLayout =
-      sec.type === 'rail' || sec.look?.layout === 'scroll'
+      sec.type === 'rail' || sec.type === 'chips' || sec.look?.layout === 'scroll'
         ? 'scroll'
         : sec.type === 'grid' || sec.look?.layout === 'grid'
           ? 'grid'

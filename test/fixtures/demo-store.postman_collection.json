@@ -1,0 +1,116 @@
+{
+  "info": {
+    "name": "Demo Store API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Store",
+      "item": [
+        {
+          "name": "Get Home",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://api.example.com/home",
+              "protocol": "https",
+              "host": [
+                "api",
+                "example",
+                "com"
+              ],
+              "path": [
+                "home"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "code": 200,
+              "status": "OK",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\"data\": {\"featuredProducts\": [{\"id\": 1, \"name\": \"Smart Watch\", \"price\": 250, \"image\": \"https://placehold.co/400x400/png?text=P1\", \"rating\": 4.5}, {\"id\": 2, \"name\": \"Wireless Headphones\", \"price\": 150, \"image\": \"https://placehold.co/400x400/png?text=P2\", \"rating\": 4.2}, {\"id\": 3, \"name\": \"Leather Wallet\", \"price\": 45, \"image\": \"https://placehold.co/400x400/png?text=P3\", \"rating\": 4.8}, {\"id\": 4, \"name\": \"Desk Lamp\", \"price\": 60, \"image\": \"https://placehold.co/400x400/png?text=P4\", \"rating\": 4.1}], \"categories\": [{\"id\": 11, \"title\": \"Electronics\", \"icon\": \"https://placehold.co/96x96/png?text=C1\"}, {\"id\": 12, \"title\": \"Fashion\", \"icon\": \"https://placehold.co/96x96/png?text=C2\"}, {\"id\": 13, \"title\": \"Home\", \"icon\": \"https://placehold.co/96x96/png?text=C3\"}, {\"id\": 14, \"title\": \"Sports\", \"icon\": \"https://placehold.co/96x96/png?text=C4\"}]}}"
+            }
+          ]
+        },
+        {
+          "name": "List Products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "https://api.example.com/products",
+              "protocol": "https",
+              "host": [
+                "api",
+                "example",
+                "com"
+              ],
+              "path": [
+                "products"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "code": 200,
+              "status": "OK",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\"data\": {\"items\": [{\"id\": 1, \"name\": \"Smart Watch\", \"price\": 250, \"image\": \"https://placehold.co/400x400/png?text=P1\", \"rating\": 4.5}, {\"id\": 2, \"name\": \"Wireless Headphones\", \"price\": 150, \"image\": \"https://placehold.co/400x400/png?text=P2\", \"rating\": 4.2}, {\"id\": 3, \"name\": \"Leather Wallet\", \"price\": 45, \"image\": \"https://placehold.co/400x400/png?text=P3\", \"rating\": 4.8}, {\"id\": 4, \"name\": \"Desk Lamp\", \"price\": 60, \"image\": \"https://placehold.co/400x400/png?text=P4\", \"rating\": 4.1}]}}"
+            }
+          ]
+        },
+        {
+          "name": "Create Order",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "https://api.example.com/orders",
+              "protocol": "https",
+              "host": [
+                "api",
+                "example",
+                "com"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"productId\":1,\"quantity\":1}"
+            }
+          },
+          "response": [
+            {
+              "name": "201",
+              "code": 201,
+              "status": "Created",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\"id\": 99, \"status\": \"new\"}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

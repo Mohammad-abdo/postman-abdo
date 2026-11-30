@@ -65,3 +65,15 @@ test('Design Intelligence Blueprint V2 detects Arabic RTL, pattern, and unresolv
   assert.equal(blueprint.screens[0].id, 'home');
   assert.ok(blueprint.unresolvedCapabilities.includes('endpoint-relations-unanalyzed'));
 });
+
+test('Catalog lists the item fields of every response array so the studio can offer real paths', () => {
+  const catalog = buildApiCatalog(generateApp(arabicShopCollection, { perRequest: true, seed: 1 }));
+  const home = catalog.endpoints.find((e) => e.path === '/home')!;
+  const products = home.arrays.find((a) => a.path.join('.') === 'data.featuredProducts');
+  const categories = home.arrays.find((a) => a.path.join('.') === 'data.categories');
+  assert.ok(products && categories);
+  assert.ok(products!.fields.length > 0);
+  assert.ok(products!.fields.every((f) => typeof f.path === 'string' && ['image', 'text', 'number', 'boolean', 'other'].includes(f.kind)));
+  // two different arrays of the same operation are described separately, never merged
+  assert.notDeepEqual(products!.fields.map((f) => f.path), categories!.fields.map((f) => f.path));
+});

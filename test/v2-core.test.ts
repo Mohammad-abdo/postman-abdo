@@ -272,9 +272,13 @@ test('Visual lint flags contrast, tiny text, tap targets, wide fixed widths and 
     { id: 'low', type: 'Text', props: { text: 'x' }, style: { color: '#cccccc', fontSize: 9 } },
     { id: 'btn', type: 'Button', props: { label: 'Go' }, layout: { height: 30, width: 420 } },
     { id: 'rep', type: 'Repeater', props: {} },
+    { id: 'rep2', type: 'Repeater', props: { source: 'ds.featured-products' } },
+    { id: 'rep3', type: 'Repeater', props: { source: 'ghost' } },
   ];
   const rules = lintDefinition(base).map((i) => `${i.componentId}:${i.rule}`);
-  for (const expected of ['low:contrast', 'low:tiny-text', 'btn:tap-target', 'btn:overflow', 'rep:unbound-repeater']) assert.ok(rules.includes(expected), expected);
+  for (const expected of ['low:contrast', 'low:tiny-text', 'btn:tap-target', 'btn:overflow', 'rep:unbound-repeater', 'rep3:unbound-repeater']) assert.ok(rules.includes(expected), expected);
+  assert.ok(!rules.includes('rep2:unbound-repeater'));
+  assert.ok(!rules.some((r) => r.endsWith(':empty-state')));
   assert.ok((contrastRatio('#000000', '#ffffff') ?? 0) > 20);
 });
 
@@ -318,4 +322,21 @@ test('New components validate, reusable components round-trip with Undo, and bro
   const cyc = JSON.parse(JSON.stringify(def.definition));
   cyc.reusableComponents['badge-card'].root = { id: 'wrap', type: 'Container', children: [{ id: 'self', type: 'Instance', props: { ref: 'badge-card' } }] };
   assert.equal(appDefinitionV2Schema.safeParse(cyc).success, false);
+});
+
+test('Layout min/max sizes, line height and the refresh action validate; refresh must target a real data source', () => {
+  const base = JSON.parse(JSON.stringify(v1ToV2(sampleV1Shop, { revision: 1 })));
+  const root = base.screens[0].root;
+  root.layout = { ...(root.layout || {}), minWidth: 120, maxWidth: 340, maxHeight: 600 };
+  root.style = { ...(root.style || {}), lineHeight: 1.5 };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, true);
+  root.style.lineHeight = 9;
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, false);
+  root.style.lineHeight = 1.5;
+  root.actions = { onPress: [{ type: 'refresh', target: 'ds.featured-products' }] };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, true);
+  root.actions = { onPress: [{ type: 'refresh', target: 'ghost' }] };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, false);
+  root.actions = { onPress: [{ type: 'refresh' }] };
+  assert.equal(appDefinitionV2Schema.safeParse(base).success, true);
 });

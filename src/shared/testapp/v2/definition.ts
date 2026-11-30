@@ -46,6 +46,9 @@ export const layoutSchema = z
     wrap: z.boolean(),
     width: z.union([z.number().min(0).max(2000), z.enum(['auto', 'fill']), shortText(20)]),
     height: z.union([z.number().min(0).max(2000), z.enum(['auto', 'fill']), shortText(20)]),
+    minWidth: z.number().min(0).max(2000),
+    maxWidth: z.number().min(0).max(2000),
+    maxHeight: z.number().min(0).max(2000),
     columns: z.number().int().min(1).max(4),
     flex: z.number().min(0).max(12),
     scroll: z.enum(['none', 'vertical', 'horizontal']),
@@ -71,6 +74,7 @@ export const styleSchema = z
     shadow: z.enum(['none', 'sm', 'md', 'lg']),
     fontSize: numberOrToken,
     fontWeight: z.enum(['normal', 'medium', 'semibold', 'bold']),
+    lineHeight: z.number().min(0.8).max(3),
     textAlign: z.enum(['start', 'center', 'end']),
     fontFamily: stringOrToken,
     aspectRatio: z.number().min(0.2).max(5),
@@ -95,7 +99,7 @@ export type BindingRef = z.infer<typeof bindingRefSchema>;
 
 export const actionTriggerSchema = z
   .object({
-    type: z.enum(['navigate', 'invoke', 'setState', 'workflow', 'openUrl']),
+    type: z.enum(['navigate', 'invoke', 'setState', 'workflow', 'openUrl', 'refresh']),
     target: stableId.optional(),
     workflowId: stableId.optional(),
     actionId: stableId.optional(),
@@ -420,6 +424,9 @@ export const appDefinitionV2Schema = z
     const checkTriggers = (node: ComponentNode) => {
       for (const list of Object.values(node.actions || {})) {
         for (const t of list) {
+          if (t.type === 'refresh' && t.target && !def.dataSources[t.target]) {
+            ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Component "${node.id}" refreshes unknown data source "${t.target}"` });
+          }
           if (t.type === 'workflow' && (!t.workflowId || !def.workflows[t.workflowId])) {
             ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Component "${node.id}" runs unknown workflow "${t.workflowId ?? ''}"` });
           }
