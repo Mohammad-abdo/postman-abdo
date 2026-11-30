@@ -361,16 +361,26 @@ export const aiService = {
         current: current.definition,
       }),
     };
-    const out = await complete(app.workspaceId, userId, prompt, input.mode === 'redesign' ? 8000 : 4000, { tool: studioV2Tool, feature: `v2-${input.mode}` });
-    assertAnswered(out);
-    try {
-      const resolved = resolveStudioV2Turn(out.toolInput, input);
-      const approval = resolved.requiresApproval && resolved.pendingCommands
-        ? { expectedRevision: current.definition.revision, token: mintApprovalToken({ userId, appId, expectedRevision: current.definition.revision, commands: resolved.pendingCommands }, env.jwtSecret) }
-        : undefined;
-      return { ...resolved, ...(approval ? { approval } : {}), tokens: out.inputTokens + out.outputTokens };
-    } catch (err) {
-      throw new HttpError(422, describeFailure(err));
+    // Up to two tries: an empty, cut-off or invalid answer is retried once with an instruction to answer in fewer commands.
+    let lastError: HttpError | null = null;
+    let used = 0;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const out = await complete(app.workspaceId, userId, prompt, input.mode === 'redesign' ? 8000 : 4000, { tool: studioV2Tool, feature: `v2-${input.mode}` });
+      used += out.inputTokens + out.outputTokens;
+      try {
+        assertAnswered(out);
+        const resolved = resolveStudioV2Turn(out.toolInput, input);
+        const approval = resolved.requiresApproval && resolved.pendingCommands
+          ? { expectedRevision: current.definition.revision, token: mintApprovalToken({ userId, appId, expectedRevision: current.definition.revision, commands: resolved.pendingCommands }, env.jwtSecret) }
+          : undefined;
+        return { ...resolved, ...(approval ? { approval } : {}), tokens: used };
+      } catch (err) {
+        lastError = err instanceof HttpError ? err : new HttpError(422, describeFailure(err));
+        const reason = lastError.message.slice(0, 400);
+        const parsed = JSON.parse(prompt.user) as Record<string, unknown>;
+        prompt.user = JSON.stringify({ ...parsed, retry: `Your previous reply was not usable: ${reason} Reply again through the tool with at most 25 commands, preferring nested addComponent subtrees over many small commands. Keep the reply to two sentences.` });
+      }
     }
+    throw lastError ?? new HttpError(422, 'The AI did not return a usable change.');
   },
 };

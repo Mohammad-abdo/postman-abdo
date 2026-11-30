@@ -225,6 +225,19 @@ test('Persistence, Revision Concurrency, Idempotency, Sharing Isolation, and Moc
     await assert.rejects(() => aiService.studioV2Turn('user-1', 'app-1', turnInput), (e: any) => /cut off/i.test(e.message) && !/invalid_type/.test(e.message));
     setAiProvider(async () => ({ text: 'sorry', toolInput: undefined, inputTokens: 1, outputTokens: 1 }));
     await assert.rejects(() => aiService.studioV2Turn('user-1', 'app-1', turnInput), (e: any) => /usable structured answer/i.test(e.message) && !/invalid_type/.test(e.message));
+    // 10. a first cut-off answer is retried once with a request for fewer commands, and the second answer is used
+    let calls = 0;
+    let retryHint = '';
+    setAiProvider(async (args) => {
+      calls += 1;
+      if (calls === 1) return { text: '{"reply": "start', toolInput: undefined, truncated: true, inputTokens: 1, outputTokens: 1 };
+      retryHint = JSON.parse(args.user).retry || '';
+      return { text: '', toolInput: { reply: 'Smaller redesign', commands: [{ type: 'updateComponent', screenId: 'home', componentId: 'featured-products.heading', patch: { props: { text: 'Retried' } } }] }, inputTokens: 1, outputTokens: 1 };
+    });
+    const retried = await aiService.studioV2Turn('user-1', 'app-1', turnInput);
+    assert.equal(calls, 2);
+    assert.match(retryHint, /at most 25 commands/);
+    assert.equal(retried.reply, 'Smaller redesign');
     // the approval cannot be replayed on the newer revision
     await assert.rejects(() => testAppService.applyV2Commands('user-1', 'app-1', { commands: destructive, expectedRevision: rev1, approvalToken: token }), /Revision mismatch|needs approval|not found/i);
   } finally {
