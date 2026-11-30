@@ -6,7 +6,7 @@ import { Customization, customizationSchema, STYLES } from '../../shared/testapp
 import { DesignMode, Proposal, designPrompt, parseImage, designTool, parseProposals, parseReview, reviewPrompt, reviewTool } from '../../shared/testapp/ai-design';
 import { TestResult } from '../../shared/testapp/testing';
 import { resolveStudioTurn, studioPrompt, studioTool, StudioTurn } from '../../shared/testapp/studio-chat';
-import { buildApiCatalog, readAppDefinition, resolveStudioV2Turn, studioV2Tool, StudioV2Turn } from '../../shared/testapp/v2';
+import { buildApiCatalog, isAppDefinitionV2, readAppDefinition, resolveStudioV2Turn, studioV2Tool, StudioV2Turn } from '../../shared/testapp/v2';
 import { Bundle } from '../../shared/testapp/types';
 import { z } from 'zod';
 import { apiKeysService, providerFor } from '../account/apikeys.service';
@@ -88,7 +88,7 @@ async function complete(workspaceId: string | null, userId: string, prompt: { sy
 const currentOf = (raw: unknown): Customization | null => {
   if (raw == null) return null;
   // A saved Studio V2 definition (`screens`) is not a V1 customization: the legacy AI starts from the generated design instead of failing.
-  if (typeof raw === 'object' && (raw as { v?: unknown }).v === 2 && 'screens' in (raw as object)) return null;
+  if (isAppDefinitionV2(raw)) return null;
   const r = customizationSchema.safeParse(raw);
   if (!r.success) throw BadRequest(`The current design is invalid: ${r.error.issues[0]?.message}`);
   return r.data;

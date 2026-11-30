@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
 import { applyComponentCommands } from '../../shared/testapp/design/component-commands';
-import { AppDefinitionV2, applyCommandBatch, readAppDefinition } from '../../shared/testapp/v2';
+import { AppDefinitionV2, applyCommandBatch, isAppDefinitionV2, lintDefinition, readAppDefinition } from '../../shared/testapp/v2';
 import { TestApp, TestAppSession } from '@prisma/client';
 import { json, prisma } from '../../core/database/prisma';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../../core/errors/http-error';
@@ -193,20 +193,27 @@ export const testAppService = {
     const settings = { ...settingsOf(app) } as Record<string, unknown>;
     if (expected !== undefined && !isDeepStrictEqual(expected, settings.design ?? null)) throw Conflict('The saved design changed. Reload before saving.');
     const existing = settings.design as { v?: number; revision?: number } | undefined;
-    if (customization?.v === 2 && existing?.v === 2 && expected === undefined && 'screens' in customization) {
+    if (customization?.v === 2 && existing?.v === 2 && expected === undefined && isAppDefinitionV2(customization)) {
       const incomingRev = (customization as { revision?: number }).revision ?? 0;
       if (incomingRev <= (existing.revision ?? 0)) {
         throw Conflict(`Stale V2 revision: incoming ${incomingRev}, current is ${existing.revision ?? 0}.`);
       }
     }
-    const existingIsDefinition = !!existing && 'screens' in existing;
+    const existingIsDefinition = isAppDefinitionV2(existing);
     // Keep the pre-V2 design so it can be restored: first move to card-components v2, or first move to a full V2 definition.
-    if (customization?.v === 2 && !existingIsDefinition && (existing?.v !== 2 || ('screens' in customization && settings.previousV1 === undefined))) settings.previousV1 = settings.design ?? null;
+    if (customization?.v === 2 && !existingIsDefinition && (existing?.v !== 2 || (isAppDefinitionV2(customization) && settings.previousV1 === undefined))) settings.previousV1 = settings.design ?? null;
     if (customization) settings.design = customization;
     else delete settings.design;
     const updated = await prisma.testApp.updateMany({ where: { id, updatedAt: app.updatedAt, settings: { equals: app.settings === null ? Prisma.AnyNull : app.settings as Prisma.InputJsonValue } }, data: { settings: json(settings) } });
     if (!updated.count) throw Conflict('The app changed during save. Reload and retry.');
     return { customization };
+  },
+
+  /** Visual feedback on the saved design. Reads only; V1 designs are linted through their in-memory V2 form. */
+  async lintDesignV2(userId: string, id: string) {
+    const { definition } = await this.readDesignV2(userId, id);
+    const issues = lintDefinition(definition);
+    return { issues, summary: { errors: issues.filter((i) => i.severity === 'error').length, warnings: issues.filter((i) => i.severity === 'warning').length, info: issues.filter((i) => i.severity === 'info').length } };
   },
 
   /** Non-mutating version-aware reader: returns AppDefinitionV2 in memory without overwriting V1 storage. */
@@ -241,7 +248,7 @@ export const testAppService = {
       if (applied.code === 'REVISION_CONFLICT') throw Conflict(applied.error);
       throw BadRequest(applied.error);
     }
-    if (!(settings.design && typeof settings.design === 'object' && 'screens' in settings.design) && settings.previousV1 === undefined) {
+    if (!isAppDefinitionV2(settings.design) && settings.previousV1 === undefined) {
       settings.previousV1 = settings.design ?? null;
     }
     const result = { definition: applied.definition, inverseBatch: applied.inverseBatch, changes: applied.changes };

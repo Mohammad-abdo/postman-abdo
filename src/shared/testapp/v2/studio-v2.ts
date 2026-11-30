@@ -8,6 +8,7 @@ import { applyCommandBatch, commandBatchSchema, StudioCommand } from './commands
 import { AppDefinitionV2 } from './definition';
 import { analyzeChangeImpact, ChangeImpact } from './impact';
 import { readAppDefinition } from './migrate-v1';
+import { LintIssue, lintDefinition } from './visual-lint';
 
 export const studioV2TurnSchema = z.object({
   mode: z.enum(['design', 'edit', 'redesign', 'text', 'review']),
@@ -50,6 +51,8 @@ export function resolveStudioV2Turn(
   inverseBatch: StudioCommand[];
   changes: string[];
   impact?: ChangeImpact;
+  /** Visual feedback on the resulting design (contrast, overflow, RTL, data states). */
+  lint?: LintIssue[];
   requiresApproval: boolean;
   pendingCommands?: StudioCommand[];
 } {
@@ -114,6 +117,7 @@ export function resolveStudioV2Turn(
     inverseBatch: res.inverseBatch,
     changes: res.changes,
     impact,
+    lint: lintDefinition(res.definition).filter((i) => i.severity !== 'info'),
     requiresApproval: false,
   };
 }

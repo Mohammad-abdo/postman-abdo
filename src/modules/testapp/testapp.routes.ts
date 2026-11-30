@@ -53,6 +53,7 @@ testAppRoutes.post('/:id/report', validateBody(saveDesignSchema), async (req, re
 testAppRoutes.post('/:id/design/commands', validateBody(commandBatch), async (req, res) => res.json(await testAppService.componentCommands(currentUserId(req), String(req.params.id), req.body)));
 testAppRoutes.put('/:id/design', validateBody(saveAnyDesignSchema), async (req, res) => res.json(await testAppService.saveDesign(currentUserId(req), String(req.params.id), req.body.customization, req.body.expected)));
 testAppRoutes.get('/:id/design-v2', async (req, res) => res.json(await testAppService.readDesignV2(currentUserId(req), String(req.params.id))));
+testAppRoutes.get('/:id/design-v2/lint', async (req, res) => res.json(await testAppService.lintDesignV2(currentUserId(req), String(req.params.id))));
 testAppRoutes.post('/:id/design-v2/commands', validateBody(applyV2CommandsSchema), async (req, res) => res.json(await testAppService.applyV2Commands(currentUserId(req), String(req.params.id), req.body)));
 testAppRoutes.get('/:id/remixes', async (req, res) => res.json(await testAppService.remixes(currentUserId(req), String(req.params.id))));
 testAppRoutes.get('/:id/shares', async (req, res) => res.json(await shareService.list(currentUserId(req), String(req.params.id))));

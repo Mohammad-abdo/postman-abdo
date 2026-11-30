@@ -9,6 +9,8 @@ import {
   applyCommandBatch,
   readAppDefinition,
   resolveStudioV2Turn,
+  lintDefinition,
+  contrastRatio,
   v1ToV2,
 } from '../src/shared/testapp/v2';
 import type { Customization } from '../src/shared/testapp/design/customize';
@@ -260,4 +262,17 @@ test('Redesign applies a destructive batch directly and returns the inverse so n
   assert.ok(turn.definition);
   assert.ok(turn.inverseBatch.length > 0);
   assert.ok(turn.changes.length > 0);
+});
+
+test('Visual lint flags contrast, tiny text, tap targets, wide fixed widths and unbound repeaters', () => {
+  const base = JSON.parse(JSON.stringify(v1ToV2(sampleV1Shop, { revision: 1 })));
+  base.theme.background = '#ffffff';
+  base.screens[0].root.children = [
+    { id: 'low', type: 'Text', props: { text: 'x' }, style: { color: '#cccccc', fontSize: 9 } },
+    { id: 'btn', type: 'Button', props: { label: 'Go' }, layout: { height: 30, width: 420 } },
+    { id: 'rep', type: 'Repeater', props: {} },
+  ];
+  const rules = lintDefinition(base).map((i) => `${i.componentId}:${i.rule}`);
+  for (const expected of ['low:contrast', 'low:tiny-text', 'btn:tap-target', 'btn:overflow', 'rep:unbound-repeater']) assert.ok(rules.includes(expected), expected);
+  assert.ok((contrastRatio('#000000', '#ffffff') ?? 0) > 20);
 });

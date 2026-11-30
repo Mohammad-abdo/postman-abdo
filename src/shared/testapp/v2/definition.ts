@@ -388,3 +388,8 @@ export const appDefinitionV2Schema = z
   });
 
 export type AppDefinitionV2 = z.infer<typeof appDefinitionV2Schema>;
+
+/** Two stored formats share `v: 2`: the card-components customization and the full definition. Only the full definition has `screens`. */
+export function isAppDefinitionV2(raw: unknown): raw is AppDefinitionV2 {
+  return typeof raw === 'object' && raw !== null && (raw as { v?: unknown }).v === 2 && Array.isArray((raw as { screens?: unknown }).screens);
+}

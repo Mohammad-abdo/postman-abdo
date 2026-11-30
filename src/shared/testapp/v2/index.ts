@@ -7,3 +7,4 @@ export * from './impact';
 export * from './studio-v2';
 export * from './catalog';
 export * from './blueprint-v2';
+export * from './visual-lint';
