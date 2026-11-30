@@ -30,10 +30,18 @@ function mapVisibility(sec: V1Section): VisibilityRule | undefined {
   return undefined;
 }
 
+/**
+ * Settings that decide WHO sees a section (A/B bucket, device class, hidden). The native Container/Repeater node has no
+ * equivalent, so converting would show the section to everyone. Such sections stay `LegacySection`, which renders through the
+ * V1 section renderer and keeps the exact V1 behaviour.
+ */
+export const keepsAudienceRules = (sec: V1Section): boolean =>
+  Boolean(sec.variant) || (!!sec.device && sec.device !== 'all') || sec.hidden === true;
+
 function sectionToNode(sec: V1Section, dataSources: Record<string, DataSourceDef>): ComponentNode {
   const visibility = mapVisibility(sec);
 
-  if (LIST_SECTION_TYPES.has(sec.type) && sec.action) {
+  if (LIST_SECTION_TYPES.has(sec.type) && sec.action && !keepsAudienceRules(sec)) {
     const dsId = `ds.${sec.id}`;
     dataSources[dsId] = {
       actionId: sec.action,
@@ -181,6 +189,13 @@ export function v1ToV2(
     },
   }));
 
+  // Entity overrides (card roles, hidden fields, field labels) and action-button overrides have no V2 node. They travel in the
+  // definition's existing `legacyRaw` record and the runtime applies them exactly as it does for a V1 customization.
+  const legacyRaw: Record<string, unknown> = {
+    ...(v1?.entities && Object.keys(v1.entities).length ? { entities: v1.entities } : {}),
+    ...(v1?.ctas && Object.keys(v1.ctas).length ? { ctas: v1.ctas } : {}),
+  };
+
   const def: AppDefinitionV2 = {
     v: 2,
     sourceVersionId: options.sourceVersionId || 'v1-migrated',
@@ -190,13 +205,23 @@ export function v1ToV2(
       direction: v1?.dir || options.direction || 'ltr',
       ...(v1?.theme || {}),
     },
-    tokens: {},
+    // Same seed as the studio's frontend migration, so both runtimes produce the same definition from the same V1 input.
+    tokens: {
+      'color.primary': v1?.theme?.primary || '#1E40AF',
+      'color.accent': v1?.theme?.accent || '#0EA5E9',
+      'color.background': v1?.theme?.background || '#F5F6F8',
+      'color.surface': v1?.theme?.surface || '#FFFFFF',
+      'color.text': v1?.theme?.text || '#111827',
+      'radius.card': v1?.theme?.radius ?? 12,
+      'spacing.md': 12,
+    },
     ...(v1?.brand ? { brand: v1.brand } : {}),
     ...(v1?.splash ? { splash: v1.splash } : {}),
     ...(v1?.login ? { login: v1.login } : {}),
     ...(v1?.device ? { device: v1.device } : {}),
     ...(v1?.ab ? { ab: v1.ab } : {}),
     ...(v1?.css ? { css: v1.css } : {}),
+    ...(Object.keys(legacyRaw).length ? { legacyRaw } : {}),
     dataSources,
     state: {},
     workflows: {},

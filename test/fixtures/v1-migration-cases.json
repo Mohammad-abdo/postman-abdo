@@ -1,0 +1,75 @@
+{
+  "description": "V1 customizations that exercise every setting the V1 -> V2 migration used to lose. Used by the backend parity test, the frontend runtime test and the browser acceptance run.",
+  "cases": {
+    "entity-overrides": {
+      "v1": {
+        "v": 1,
+        "dir": "ltr",
+        "home": [
+          { "id": "featured", "type": "grid", "title": "Featured", "action": "getHome", "dataPath": ["data", "featuredProducts"], "roles": { "title": "name", "image": "image", "price": "price" } }
+        ],
+        "entities": {
+          "product": { "label": "Item", "plural": "Items", "card": "tile", "hiddenFields": ["rating"], "fieldLabels": { "price": "Cost", "name": "Title" }, "roles": { "title": "name", "price": "price" } }
+        }
+      },
+      "expect": { "legacyRaw": ["entities"], "ab": false, "nodeTypes": { "featured": "Container" } }
+    },
+    "action-overrides": {
+      "v1": {
+        "v": 1,
+        "home": [
+          { "id": "featured", "type": "list", "title": "Featured", "action": "getHome", "dataPath": ["data", "featuredProducts"] }
+        ],
+        "ctas": {
+          "createOrder": { "label": "Reserve now" },
+          "deleteOrder": { "hidden": true }
+        }
+      },
+      "expect": { "legacyRaw": ["ctas"], "ab": false, "nodeTypes": { "featured": "Container" } }
+    },
+    "ab-variants": {
+      "v1": {
+        "v": 1,
+        "ab": { "name": "hero-test", "split": 30 },
+        "home": [
+          { "id": "hero-a", "type": "hero", "title": "Variant A", "action": "getHome", "dataPath": ["data", "featuredProducts"], "variant": "A" },
+          { "id": "hero-b", "type": "list", "title": "Variant B", "action": "getHome", "dataPath": ["data", "featuredProducts"], "variant": "B" },
+          { "id": "promo-b", "type": "banner", "title": "Only B sees this", "body": "Hello", "variant": "B" },
+          { "id": "plain", "type": "grid", "title": "Everyone", "action": "getHome", "dataPath": ["data", "categories"] }
+        ]
+      },
+      "expect": { "legacyRaw": [], "ab": true, "nodeTypes": { "hero-a": "LegacySection", "hero-b": "LegacySection", "promo-b": "LegacySection", "plain": "Container" } }
+    },
+    "audience-rules": {
+      "v1": {
+        "v": 1,
+        "home": [
+          { "id": "wide-only", "type": "grid", "title": "Wide", "action": "getHome", "dataPath": ["data", "featuredProducts"], "device": "wide" },
+          { "id": "phone-only", "type": "grid", "title": "Phone", "action": "getHome", "dataPath": ["data", "featuredProducts"], "device": "phone" },
+          { "id": "draft", "type": "grid", "title": "Hidden", "action": "getHome", "dataPath": ["data", "featuredProducts"], "hidden": true },
+          { "id": "all", "type": "grid", "title": "All", "action": "getHome", "dataPath": ["data", "featuredProducts"], "device": "all" }
+        ]
+      },
+      "expect": { "legacyRaw": [], "ab": false, "nodeTypes": { "wide-only": "LegacySection", "phone-only": "LegacySection", "draft": "LegacySection", "all": "Container" } }
+    },
+    "everything": {
+      "v1": {
+        "v": 1,
+        "dir": "rtl",
+        "theme": { "primary": "#B68910", "accent": "#0EA5E9" },
+        "brand": { "name": "Demo Store", "tagline": "Everything you need" },
+        "ab": { "name": "all-in-one", "split": 60 },
+        "entities": { "product": { "card": "chip", "fieldLabels": { "price": "Cost" }, "hiddenFields": ["rating"] } },
+        "ctas": { "createOrder": { "label": "Reserve" } },
+        "home": [
+          { "id": "featured", "type": "grid", "title": "Featured", "action": "getHome", "dataPath": ["data", "featuredProducts"], "variant": "A" },
+          { "id": "cats", "type": "chips", "title": "Categories", "action": "getHome", "dataPath": ["data", "categories"] }
+        ],
+        "pages": [
+          { "id": "more", "title": "More", "icon": "menu", "sections": [ { "id": "more-text", "type": "text", "title": "About", "body": "Hi" } ] }
+        ]
+      },
+      "expect": { "legacyRaw": ["entities", "ctas"], "ab": true, "nodeTypes": { "featured": "LegacySection", "cats": "Container" } }
+    }
+  }
+}
