@@ -56,3 +56,19 @@ it('manual and AI commands yield the same shareable definition, reject stale sav
   await testAppService.saveDesign('owner', 'app', current, manual.customization);
   assert.deepEqual((await shareService.schema('share')).customization, current);
 });
+
+it('opens a card-components design (v:2 without screens) as a full V2 definition and keeps the edited card title', async () => {
+  const { readAppDefinition } = await import('../src/shared/testapp/v2');
+  const raw = {
+    v: 2,
+    home: [{ id: 'featured', type: 'grid', title: 'Featured', action: 'getHome', dataPath: ['data', 'featuredProducts'], roles: { title: 'name', image: 'image', price: 'price' } }],
+    components: { cards: [{ screen: 'home', section: 'featured', root: { id: 'card', type: 'Container', children: [{ id: 'title', type: 'Text', slot: 'title', props: { text: command.text } }] } }] },
+  };
+  const read = readAppDefinition(raw);
+  assert.ok(read.ok, read.ok ? '' : read.error);
+  if (!read.ok) return;
+  const find = (n: any, id: string): any => (n.id === id ? n : (n.children || []).map((c: any) => find(c, id)).find(Boolean));
+  const title = find(read.definition.screens.find((s) => s.id === 'home')!.root, 'featured.title');
+  assert.equal(title?.props?.text, command.text);
+  assert.equal(title?.bindings?.text, undefined);
+});

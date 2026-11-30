@@ -217,6 +217,24 @@ export function readAppDefinition(
       sourceVersion: 'empty',
     };
   }
+  // Card-components customization: also `v: 2`, but V1-shaped (home/pages/components.cards) with no `screens`.
+  if (typeof raw === 'object' && raw !== null && (raw as { v?: unknown }).v === 2 && !Array.isArray((raw as { screens?: unknown }).screens)) {
+    const legacy = raw as Customization & { components?: { cards?: { screen: string; section: string; root: ComponentNode }[] } };
+    const def = v1ToV2(legacy, options);
+    for (const card of legacy.components?.cards || []) {
+      const screen = def.screens.find((sc) => sc.id === card.screen);
+      const title = screen && findById(screen.root, `${card.section}.title`);
+      const text = card.root && findTitleText(card.root);
+      if (title && text !== undefined) {
+        title.props = { ...(title.props || {}), text };
+        if (title.bindings) {
+          delete title.bindings.text;
+          if (!Object.keys(title.bindings).length) delete title.bindings;
+        }
+      }
+    }
+    return { ok: true, definition: def, sourceVersion: 'v1' };
+  }
   if (typeof raw === 'object' && raw !== null && (raw as { v?: unknown }).v === 2) {
     const parsed = appDefinitionV2Schema.safeParse(raw);
     if (!parsed.success) {
@@ -229,4 +247,24 @@ export function readAppDefinition(
     definition: v1ToV2(raw as Customization, options),
     sourceVersion: 'v1',
   };
+}
+
+function findById(node: ComponentNode, id: string): ComponentNode | undefined {
+  if (node.id === id) return node;
+  for (const child of [...(node.children || []), ...Object.values(node.slots || {}).flat()]) {
+    const hit = findById(child, id);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** The static title text a card-components `Text` with slot "title" carries. */
+function findTitleText(node: unknown): string | undefined {
+  const n = node as { type?: string; slot?: string; props?: { text?: unknown }; children?: unknown[] };
+  if (n?.type === 'Text' && n.slot === 'title') return typeof n.props?.text === 'string' ? n.props.text : undefined;
+  for (const child of n?.children || []) {
+    const t = findTitleText(child);
+    if (t !== undefined) return t;
+  }
+  return undefined;
 }
